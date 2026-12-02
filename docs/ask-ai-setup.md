@@ -62,9 +62,10 @@ Firebase 已經不收舊版 reCAPTCHA（畫面寫「傳統版 reCAPTCHA 已淘�
 2. 左側選單找用量或「Rate limit」頁面，選專案 `notes-platform-82407`。
 3. 這裡看得到每分鐘、每天的上限，還有已經用了多少。
 
-## 7. 切回沒有 AI 的網站
+## 7. 要暫時關掉問 AI
 
-1. GitHub 的 repo 頁面 → Settings → Secrets and variables → Actions →「Variables」分頁。
-2. 把 `DEPLOY_BRANCH` 改成 `main`。
-3. 到 Actions 分頁 → 左側「deploy」→ 右邊「Run workflow」→ 分支選 `main` → 執行。
-4. 要再切回 AI 版：值改回 `ask-ai`，一樣手動執行一次，分支選 `ask-ai`。
+2026-12-02 起只剩 `main` 一條分支，問 AI 跟其他功能一起在 `main` 上，沒有「沒有 AI 的分支」可以切。要關掉：
+
+1. 把 `content/askai.json` 改名或移走（建置時找不到這個檔，整站就不放問 AI 的按鈕與程式）。
+2. commit、push 到 `main`，等部署跑完。
+3. 要開回來：把檔案放回原位，再 push 一次。
