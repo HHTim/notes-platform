@@ -159,6 +159,9 @@ class TestBuild(unittest.TestCase):
         # 暗色下強調色與錯誤色要不同
         d = dict(re.findall(r'(--[a-z0-9-]+):(#[0-9A-Fa-f]{6})', dark))
         self.assertNotEqual(d['--peach'], d['--no'])
+        # 答錯用錯誤色，不再借桃橘；字母圓點的字用 --on-ink
+        self.assertIn('.opt.wrongpick,.dopts li.wrongpick{background:var(--no-soft);border-color:var(--no)}', css)
+        self.assertIn('.opt.wrongpick .l,.dopts li.wrongpick .l{background:var(--no);color:var(--on-ink)}', css)
 
     def test_figures_hardcoded_old_colors_are_remapped(self):
         """課文示意圖裡寫死的舊配色（白底、古銅、灰藍、舊墨色），樣式要逐一改成新色系的變數"""
