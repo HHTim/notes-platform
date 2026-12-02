@@ -1,18 +1,38 @@
 /* 課文逐步場景（規格 docs/superpowers/specs/2026-12-02-step-scenes-design.md）。
    前段是純邏輯（排版、狀態、儲存鍵），node 測試會載入，所以不碰 document；後段才是畫面。 */
 var NotesScene = {
-  NODE_W: 96, NODE_H: 46, GAP_X: 12, GAP_Y: 54, PAD: 12, TOP: 36,
-  /* 格子排法：寬度夠就一列，不夠就折成幾排。回傳每個格子的座標與整張圖的大小（viewBox 單位） */
+  NODE_W: 96, NODE_MIN: 80, NODE_H: 46, GAP_X: 12, GAP_Y: 54, PAD: 12, TOP: 36,
+  /* 格子排法：資料有指定 row 就照指定排；沒有就寬度夠一列、不夠先把格子縮到最小 80、還不夠才折成平均的幾排。
+     回傳每個格子的座標與整張圖的大小（viewBox 單位）；一列放得下就置中 */
   layout: function (nodes, width) {
-    var S = NotesScene, step = S.NODE_W + S.GAP_X, rowStep = S.NODE_H + S.GAP_Y;
-    var cols = Math.max(1, Math.min(nodes.length, Math.floor((width - S.PAD * 2 + S.GAP_X) / step)));
-    var rows = Math.ceil(nodes.length / cols), pos = {};
-    nodes.forEach(function (n, i) {
-      var r = Math.floor(i / cols), c = i % cols;
-      pos[n.id] = { x: S.PAD + c * step, y: S.TOP + r * rowStep, w: S.NODE_W, h: S.NODE_H, row: r, col: c };
+    var S = NotesScene, n = nodes.length, nodeW = S.NODE_W, rowsOf = [];
+    var explicit = nodes.some(function (x) { return typeof x.row === 'number'; });
+    if (explicit) {
+      nodes.forEach(function (x) { var r = x.row || 0; (rowsOf[r] = rowsOf[r] || []).push(x); });
+      rowsOf = rowsOf.filter(Boolean);
+    } else {
+      var maxCols = Math.max(1, Math.min(n, Math.floor((width - S.PAD * 2 + S.GAP_X) / (S.NODE_W + S.GAP_X))));
+      if (n > maxCols) {
+        var step = Math.floor((width - S.PAD * 2 + S.GAP_X) / n);
+        if (step - S.GAP_X >= S.NODE_MIN) { nodeW = step - S.GAP_X; maxCols = n; }
+      }
+      var rows = Math.ceil(n / maxCols), cols = Math.ceil(n / rows);
+      for (var i = 0; i < n; i++) (rowsOf[Math.floor(i / cols)] = rowsOf[Math.floor(i / cols)] || []).push(nodes[i]);
+    }
+    var cols = Math.max.apply(null, rowsOf.map(function (r) { return r.length; }));
+    if (explicit) {
+      var stepE = Math.floor((width - S.PAD * 2 + S.GAP_X) / cols);
+      if (stepE - S.GAP_X < S.NODE_W) nodeW = Math.max(S.NODE_MIN, stepE - S.GAP_X);
+    }
+    var stepX = nodeW + S.GAP_X, rowStep = S.NODE_H + S.GAP_Y;
+    var natural = S.PAD * 2 + cols * stepX - S.GAP_X, ox = Math.round(Math.max(0, (width - natural) / 2)), pos = {};
+    rowsOf.forEach(function (row, r) {
+      row.forEach(function (x, c) {
+        pos[x.id] = { x: S.PAD + ox + c * stepX, y: S.TOP + r * rowStep, w: nodeW, h: S.NODE_H, row: r, col: c };
+      });
     });
-    return { cols: cols, rows: rows, w: S.PAD * 2 + cols * step - S.GAP_X,
-             h: S.TOP + rows * rowStep - S.GAP_Y + S.PAD + 24, pos: pos };
+    return { cols: cols, rows: rowsOf.length, w: Math.max(width, natural),
+             h: S.TOP + rowsOf.length * rowStep - S.GAP_Y + S.PAD + 24, pos: pos };
   },
   /* 兩格之間的線：同一排走直線，跨排從 a 的右邊出去、往下、進 b 的左邊 */
   linkPath: function (pos, a, b) {
@@ -103,8 +123,9 @@ if (typeof document !== 'undefined') (function () {
         var drop = m.drops[k1] || m.drops[k2];
         if (drop) {
           var A = L.pos[a], B = L.pos[b];
+          /* 同一排：線下方；跨排：橫段的正上方（橫段在兩排中間，不會壓到下一排的數字） */
           var mx = (A.x + A.w / 2 + B.x + B.w / 2) / 2;
-          var my = A.row === B.row ? A.y + A.h + 20 : Math.max(A.y, B.y) - 8;
+          var my = A.row === B.row ? A.y + A.h + 20 : Math.min(A.y, B.y) + A.h + NotesScene.GAP_Y / 2 - 5;
           svg.appendChild(el('text', { class: 'sc-drop' + (flow ? '' : ' dim'), x: mx, y: my, 'text-anchor': 'middle' }, drop));
         }
         if (flow) {
