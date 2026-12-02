@@ -84,7 +84,7 @@
     },
     {
      "title": "長輪詢：有事才回，回完馬上再發",
-     "body": "事件發生，伺服器才回應。瀏覽器收到通常立刻再發下一個請求，所以每則消息至少一個請求。逾時不能設太長，否則會先收到伺服器的 408 或代理的 504。",
+     "body": "事件發生，伺服器才回應。瀏覽器收到通常立刻再發下一個請求，所以每則消息至少一個請求。逾時不能設太長，否則可能先收到伺服器的 408 或代理的 504。",
      "state": {
       "done": [
        "c"
@@ -154,7 +154,7 @@
     },
     {
      "title": "WebSocket：先用 HTTP 升級",
-     "body": "瀏覽器送一個帶 <code>Upgrade: websocket</code> 的 GET，伺服器同意就回 101 Switching Protocols。之後同一條 TCP 連線改講 WebSocket。握手細節在下一段。",
+     "body": "瀏覽器送一個帶 <code>Upgrade: websocket</code> 的 GET，伺服器同意就回 101 Switching Protocols（畫面只畫送出去這一趟）。之後同一條 TCP 連線改講 WebSocket。握手細節在下一段。",
      "state": {
       "on": [
        "c"
@@ -173,7 +173,7 @@
     },
     {
      "title": "WebSocket：兩個方向隨時送",
-     "body": "升級之後沒有請求回應的順序限制，瀏覽器送訊框、伺服器送訊框，誰有話誰講。",
+     "body": "升級之後沒有請求回應的順序限制，瀏覽器送訊框、伺服器送訊框，誰有話誰講。畫面只畫一個方向，另一個方向同時也在走。",
      "state": {
       "done": [
        "c",
@@ -313,7 +313,7 @@
     },
     {
      "title": "同一條 TCP，改講 WebSocket",
-     "body": "從這之後不再是 HTTP 的請求回應，而是一個個訊框（frame）。瀏覽器送出的文字訊框一定有遮罩（mask），伺服器送的沒有。",
+     "body": "從這之後不再是 HTTP 的請求回應，而是一個個訊框（frame）。瀏覽器送出的每一個訊框都一定有遮罩（mask），伺服器送的一律沒有。",
      "state": {
       "done": [
        "s"
@@ -356,18 +356,17 @@
      }
     },
     {
-     "title": "Ping 與 Pong：確認對方還在",
-     "body": "伺服器送 Ping，瀏覽器回 Pong。閒置太久中間的代理會把連線收掉，課文裡 Nginx 的 proxy_read_timeout 預設 60 秒，所以要定時 Ping 或把逾時調長。",
+     "title": "Ping：伺服器問你還在嗎",
+     "body": "閒置太久，中間的代理會把連線收掉。課文裡 Nginx 的 proxy_read_timeout 預設 60 秒，所以伺服器定時送 Ping，或把逾時調長。",
      "state": {
       "on": [
-       "c",
        "s"
       ],
       "flow": {
        "s>c": "go"
       },
       "data": {
-       "c": "Pong",
+       "c": "收到 Ping",
        "s": "Ping"
       },
       "tags": {
@@ -376,8 +375,46 @@
      }
     },
     {
-     "title": "Close：雙方各送一個",
-     "body": "要結束時一方送 Close 訊框，另一方也回一個 Close，然後才關 TCP。這樣兩邊都知道是正常結束，不是斷線。",
+     "title": "Pong：瀏覽器回一聲",
+     "body": "瀏覽器收到 Ping 要回 Pong，連線就算活著。這兩種是控制訊框，不是資料。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "Pong",
+       "s": "收到"
+      },
+      "tags": {
+       "right": "控制訊框"
+      }
+     }
+    },
+    {
+     "title": "Close：一方先送",
+     "body": "要結束時一方送 Close 訊框。這裡由瀏覽器先送。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "Close",
+       "s": "收到"
+      },
+      "tags": {
+       "right": "結束"
+      }
+     }
+    },
+    {
+     "title": "Close：另一方也回一個，再關 TCP",
+     "body": "另一方回一個 Close，然後才關 TCP。這樣兩邊都知道是正常結束，不是斷線。",
      "note": {
       "label": "面試一句話",
       "text": "WebSocket 用一個 HTTP 請求升級，之後同一條 TCP 兩個方向隨時送訊框。Accept 證明對方懂這個協定。"
@@ -388,10 +425,10 @@
        "s"
       ],
       "flow": {
-       "c>s": "go"
+       "s>c": "go"
       },
       "data": {
-       "c": "Close",
+       "c": "收到",
        "s": "Close"
       },
       "tags": {
