@@ -162,6 +162,7 @@ class TestBuild(unittest.TestCase):
         # 答錯用錯誤色，不再借桃橘；字母圓點的字用 --on-ink
         self.assertIn('.opt.wrongpick,.dopts li.wrongpick{background:var(--no-soft);border-color:var(--no)}', css)
         self.assertIn('.opt.wrongpick .l,.dopts li.wrongpick .l{background:var(--no);color:var(--on-ink)}', css)
+        self.assertIn('.qq.ng{border-color:var(--no)}', css)   # 答錯那題的外框也用錯誤色
 
     def test_paper_cards_and_mono_labels(self):
         """紙感：卡片有極淡影子、頂欄改細線、編號與標籤用等寬字"""
