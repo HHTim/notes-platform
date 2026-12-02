@@ -3,15 +3,15 @@ var assert = require('assert');
 var S = require('../templates/scene.js');
 var seven = ['a','b','c','d','e','f','g'].map(function(id){return {id:id,label:id};});
 
-// 排版：寬就一列（置中），窄就先縮格子、再折成平均的幾排；格子寬 96、最小 80、橫間 12、四邊留 12
+// 排版：寬就一列（置中），窄就先縮格子、再折成平均的幾排；格子寬 96、最小 76、橫間 24、四邊留 12
 var wide = S.layout(seven, 900);
 assert.strictEqual(wide.cols, 7); assert.strictEqual(wide.rows, 1);
 assert.strictEqual(wide.w, 900);
 assert.ok(wide.pos.a.x > 12, '一列放得下就置中');
-assert.strictEqual(wide.pos.b.x - wide.pos.a.x, 108);
-var fit = S.layout(seven, 660);                       // 課文欄的實際寬度：縮格子到 80 就能一列
-assert.strictEqual(fit.cols, 7); assert.strictEqual(fit.pos.a.w, 80);
-var two = S.layout(seven, 600);                       // 縮到 80 也放不下：折成 4＋3，不是 6＋1
+assert.strictEqual(wide.pos.b.x - wide.pos.a.x, 120);
+var fit = S.layout(seven, 700);                       // 課文欄的實際寬度：縮格子到 76 就能一列
+assert.strictEqual(fit.cols, 7); assert.strictEqual(fit.pos.a.w, 76);
+var two = S.layout(seven, 600);                       // 縮到 76 也放不下：折成 4＋3，不是 6＋1
 assert.strictEqual(two.rows, 2); assert.strictEqual(two.cols, 4);
 var narrow = S.layout(seven, 390);
 assert.strictEqual(narrow.cols, 3); assert.strictEqual(narrow.rows, 3);
@@ -26,7 +26,13 @@ assert.strictEqual(rows.pos.db.col, 1);
 
 // 線：同一排直線；跨排三段折線
 assert.ok(/^M[\d. ]+L[\d. ]+$/.test(S.linkPath(wide.pos, 'a', 'b')));
-assert.ok(S.linkPath(narrow.pos, 'c', 'd').split('L').length >= 3);
+// 跨排：同一欄走直線、不同欄走斜直線（兩點），四條線才不會疊在同一段
+assert.strictEqual(S.linkPath(narrow.pos, 'c', 'd').split('L').length, 2);
+var sq = S.layout([{id:'a',row:0},{id:'b',row:0},{id:'cache',row:1},{id:'db',row:1}], 700).pos;
+var paths = [['a','cache'],['a','db'],['b','cache'],['b','db']].map(function(l){return S.linkPath(sq, l[0], l[1]);});
+assert.strictEqual(new Set(paths).size, 4);
+assert.ok(paths.every(function(d){return d.split('L').length === 2;}), '2×2 每條線都是兩點直線');
+assert.ok(/^M[\d. ]+L[\d. ]+$/.test(S.linkPath(sq, 'a', 'cache')));
 
 // 狀態：缺的欄位給空值
 var sc = {steps: [{title:'一', body:'x', state:{on:['a'], flow:{'a>b':'go'}}}, {title:'二', body:'y'}]};

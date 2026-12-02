@@ -386,6 +386,7 @@ class TestSceneStyle(unittest.TestCase):
                     '.scene .sc-link.on', '.scene .sc-pkt.die', '.scene .sc-dot.on', '.scene .sc-txt', '.scene .sc-note'):
             self.assertIn(sel + '{', css, sel)
         block = re.search(r'\.scene\{.*?\n\n', css, re.S).group(0)
+        self.assertIn('@media (prefers-reduced-motion:reduce){.scene .sc-link.on{animation:none}}', css)   # 會自己動的東西要能關
         self.assertNotRegex(block, r'#[0-9A-Fa-f]{3,8}\b', '場景樣式不寫死色號')
 
 

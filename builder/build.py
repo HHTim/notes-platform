@@ -99,6 +99,8 @@ class DrillChecker(HTMLParser):
 SCENE_STATE_NODE_KEYS = ('on', 'done', 'off')
 SCENE_STATE_NODE_MAPS = ('status', 'counts', 'data')
 SCENE_STATE_LINK_MAPS = ('flow', 'drops')
+SCENE_FLOW_VALUES = ('go', 'mixed', 'back')
+SCENE_STATUS_VALUES = ('ok', 'bad', 'off')
 SCENE_PLACEHOLDER = re.compile(r'<div class="scene" data-scene="([a-z0-9-]+)"></div>')
 
 
@@ -117,6 +119,9 @@ def scene_errors(scenes, html):
         if not (sc.get('title') or '').strip():
             errs.append('場景 %s 沒有 title' % sid)
         nodes = [n.get('id') for n in sc.get('nodes', [])]
+        for n in sc.get('nodes', []):
+            if 'row' in n and not (isinstance(n['row'], int) and not isinstance(n['row'], bool) and n['row'] >= 0):
+                errs.append('場景 %s 格子 %s 的 row 要是 0 起的整數' % (sid, n.get('id')))
         if len(set(nodes)) != len(nodes):
             errs.append('場景 %s 的格子 id 重複' % sid)
         links = set()
@@ -147,10 +152,15 @@ def scene_errors(scenes, html):
                     if n not in nodes:
                         errs.append('場景 %s 第 %d 步的 %s 提到不存在的格子：%s' % (sid, i, key, n))
             for key in SCENE_STATE_LINK_MAPS:
-                for k in (state.get(key) or {}):
+                for k, v in (state.get(key) or {}).items():
                     pair = tuple(k.split('>'))
                     if len(pair) != 2 or pair not in links:
                         errs.append('場景 %s 第 %d 步的 %s 提到不存在的線：%s' % (sid, i, key, k))
+                    if key == 'flow' and v not in SCENE_FLOW_VALUES:
+                        errs.append('場景 %s 第 %d 步的 flow 值 %r 不認得（只能 go、mixed、back）' % (sid, i, v))
+            for n, v in (state.get('status') or {}).items():
+                if v not in SCENE_STATUS_VALUES:
+                    errs.append('場景 %s 第 %d 步的 status 值 %r 不認得（只能 ok、bad、off）' % (sid, i, v))
     placeholders = SCENE_PLACEHOLDER.findall(html)
     for sid in ids:
         n = placeholders.count(sid)

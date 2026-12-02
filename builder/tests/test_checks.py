@@ -406,5 +406,11 @@ class TestSceneChecks(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, '佔位'): self.build(SCENE_OK, html=LESSON_OK)
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['note'] = {'label': '提示', 'text': '<b>沒關'}
         with self.assertRaisesRegex(SystemExit, '沒有關閉'): self.build(bad)   # 提示框的字跟 body 一樣檢查
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][1]['state']['flow'] = {'a>b': 'gooo'}
+        with self.assertRaisesRegex(SystemExit, 'gooo'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][1]['state']['status'] = {'a': 'okk'}
+        with self.assertRaisesRegex(SystemExit, 'okk'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['nodes'][0]['row'] = 1.5
+        with self.assertRaisesRegex(SystemExit, 'row'): self.build(bad)
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['id'] = 'other'
         with self.assertRaisesRegex(SystemExit, 'flow'): self.build(bad)
