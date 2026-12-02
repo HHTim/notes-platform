@@ -303,19 +303,43 @@ class TestOptionHeights(unittest.TestCase):
 
 
 class TestDeployWorkflow(unittest.TestCase):
-    """發佈只跟 DEPLOY_BRANCH 走；兩條分支都會跑測試與建置。"""
+    """只有 main 一條分支：推上去就測試、建置、發佈（2026-12-02 併回 ask-ai 之後）。"""
     def setUp(self):
         self.yml = (ROOT / '.github' / 'workflows' / 'deploy.yml').read_text(encoding='utf-8')
 
-    def test_both_branches_trigger(self):
-        self.assertIn('branches: [main, ask-ai]', self.yml)
+    def test_main_triggers(self):
+        self.assertIn('branches: [main]', self.yml)
 
-    def test_deploy_only_for_chosen_branch(self):
-        self.assertIn('if: github.ref_name == vars.DEPLOY_BRANCH', self.yml)
+    def test_deploy_not_gated_by_branch_variable(self):
+        self.assertNotIn('DEPLOY_BRANCH', self.yml)
 
-    def test_concurrency_per_branch(self):
-        # 兩條分支共用群組時，main 的 push 會把排隊中的 ask-ai 發佈略過
-        self.assertIn('group: pages-${{ github.ref_name }}', self.yml)
+    def test_single_concurrency_group(self):
+        self.assertIn('group: pages\n', self.yml)
+        self.assertIn('cancel-in-progress: false', self.yml)
+
+
+class TestAskAiStyle(unittest.TestCase):
+    def setUp(self):
+        self.css = (ROOT / 'builder' / 'templates' / 'style.css').read_text(encoding='utf-8')
+        self.svg = (ROOT / 'builder' / 'templates' / 'icons.svg').read_text(encoding='utf-8')
+        self.js = (ROOT / 'builder' / 'templates' / 'askai.js').read_text(encoding='utf-8')
+
+    def test_styles_exist(self):
+        for sel in ('.askbtn', '.askai', '.askai .aa-log', '.askai .aa-note'):
+            self.assertIn(sel + '{', self.css.replace(' {', '{'))
+
+    def test_mobile_sheet(self):
+        self.assertRegex(self.css, r'@media \(max-width:720px\)\{[^@]*\.askai\{')
+
+    def test_icons(self):
+        self.assertIn('id="ic-ask"', self.svg)
+        self.assertIn('id="ic-close"', self.svg)
+
+    def test_mock_only_on_localhost(self):
+        self.assertIn("/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)", self.js)
+
+    def test_privacy_note(self):
+        self.assertIn('免費版：問題與回答會被 Google 用來改進產品，不要貼個人資料。', self.js)
 
 
 if __name__ == '__main__':
