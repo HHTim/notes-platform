@@ -102,9 +102,10 @@ class TestBuild(unittest.TestCase):
     def test_new_palette_only(self):
         css = (self.out / 'style.css').read_text(encoding='utf-8')
         css = re.sub(r'\[(?:fill|stroke)="#[0-9A-Fa-f]{6}"\]', '', css)   # 示意圖對應規則的選擇器要寫出舊色號才抓得到，不算使用
-        for old in ('#F7F0E3', '#B5730F', '#5E7A9B', 'Chivo'):
+        # 2026-10-13 之前的古銅配色，與 2026-12-02 紙感配色淘汰的白底、墨綠灰、桃橘
+        for old in ('#F7F0E3', '#B5730F', '#5E7A9B', 'Chivo', '#233831', '#DEE5DD', '#C5E0D7', '#F29F80', '#F2CEAE'):
             self.assertNotIn(old, css, old)
-        for new in ('#233831', '#DEE5DD', '#A9D9C7', '#C5E0D7', '#F29F80', '#F2CEAE', '#FBC580'):
+        for new in ('#A9D9C7', '#FBC580'):   # 薄荷與琥珀兩個記號色兩次改版都留著；其餘新值在 test_paper_palette
             self.assertIn(new, css, new)
         for page in ('index.html', 'english/index.html'):
             self.assertNotIn('Chivo', (self.out / page).read_text(encoding='utf-8'), page)
@@ -139,6 +140,25 @@ class TestBuild(unittest.TestCase):
         # 答對、答錯選項的字母圓點底色是亮的薄荷、桃橘，字要用深色
         self.assertIn('.opt.right .l,.dopts li.right .l{background:var(--mint);color:var(--on-ink)}', css)
         self.assertNotIn('color:#FFFFFF', rules)
+
+    def test_paper_palette(self):
+        """2026-12-02 紙感配色：底、字、強調色、錯誤色換值，新變數亮暗都有"""
+        css = (self.out / 'style.css').read_text(encoding='utf-8')
+        light = re.search(r':root\{(.*?)\}', css, re.S).group(1)
+        dark = re.search(r':root\[data-theme="dark"\]\{(.*?)\}', css, re.S).group(1)
+        for var, val in (('--paper', '#F4EEE4'), ('--surface', '#FAF6EF'), ('--sunk', '#ECE5D9'),
+                         ('--line', '#DDD5C7'), ('--ink', '#1F1D1A'), ('--ink2', '#4A4640'), ('--mut', '#857D72'),
+                         ('--peach', '#DF6E52'), ('--gold', '#DF6E52'), ('--gold-deep', '#B5452B'),
+                         ('--no', '#B8322A'), ('--danger', '#B8322A'), ('--no-soft', '#F3D3CD'),
+                         ('--mint-soft', '#E3EFD8'), ('--peach-soft', '#FBDDC2'),
+                         ('--violet-soft', '#E9E0F3'), ('--blue-soft', '#DCE7F3'),
+                         ('--code', '#EAE3D8'), ('--code-ink', '#2D2B28'), ('--code-text', '#ECE7DF')):
+            self.assertIn('%s:%s;' % (var, val), light, var)
+        for var in ('--violet-soft', '--blue-soft', '--no-soft', '--shadow-card'):
+            self.assertIn(var + ':', dark, var)
+        # 暗色下強調色與錯誤色要不同
+        d = dict(re.findall(r'(--[a-z0-9-]+):(#[0-9A-Fa-f]{6})', dark))
+        self.assertNotEqual(d['--peach'], d['--no'])
 
     def test_figures_hardcoded_old_colors_are_remapped(self):
         """課文示意圖裡寫死的舊配色（白底、古銅、灰藍、舊墨色），樣式要逐一改成新色系的變數"""
