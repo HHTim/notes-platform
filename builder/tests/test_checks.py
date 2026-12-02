@@ -404,5 +404,7 @@ class TestSceneChecks(unittest.TestCase):
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['body'] = '<b>沒關'
         with self.assertRaisesRegex(SystemExit, '沒有關閉'): self.build(bad)
         with self.assertRaisesRegex(SystemExit, '佔位'): self.build(SCENE_OK, html=LESSON_OK)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['note'] = {'label': '提示', 'text': '<b>沒關'}
+        with self.assertRaisesRegex(SystemExit, '沒有關閉'): self.build(bad)   # 提示框的字跟 body 一樣檢查
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['id'] = 'other'
         with self.assertRaisesRegex(SystemExit, 'flow'): self.build(bad)

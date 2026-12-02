@@ -170,7 +170,7 @@ if (typeof document !== 'undefined') (function () {
       tx.querySelector('.b').innerHTML = m.body;   // body 只允許少量 HTML，建置時已檢查
       var note = tx.querySelector('.sc-note');
       note.hidden = !m.note;
-      if (m.note) { note.querySelector('b').textContent = m.note.label || ''; note.querySelector('span').textContent = m.note.text || ''; }
+      if (m.note) { note.querySelector('b').textContent = m.note.label || ''; note.querySelector('span').innerHTML = m.note.text || ''; }   // 提示框的字跟 body 一樣只允許少量 HTML，建置時已檢查
       try { localStorage.setItem(key, String(cur)); } catch (e) {}
       host.dispatchEvent(new CustomEvent('scenestep', { detail: { i: cur, total: total } }));
     }

@@ -131,11 +131,12 @@ def scene_errors(scenes, html):
         for i, st in enumerate(steps, 1):
             if not (st.get('title') or '').strip() or not (st.get('body') or '').strip():
                 errs.append('場景 %s 第 %d 步缺 title 或 body' % (sid, i))
-            body = st.get('body') or ''
-            if '<script' in body.lower() or 'style=' in body.lower():
-                errs.append('場景 %s 第 %d 步的 body 不准含 script 或行內樣式' % (sid, i))
-            chk = TagBalanceChecker(); chk.feed(body); chk.close()
-            errs += ['場景 %s 第 %d 步的 body：%s' % (sid, i, e) for e in chk.errors]
+            note = st.get('note') or {}
+            for what, text in (('body', st.get('body') or ''), ('note', note.get('text') or '')):
+                if '<script' in text.lower() or 'style=' in text.lower():
+                    errs.append('場景 %s 第 %d 步的 %s 不准含 script 或行內樣式' % (sid, i, what))
+                chk = TagBalanceChecker(); chk.feed(text); chk.close()
+                errs += ['場景 %s 第 %d 步的 %s：%s' % (sid, i, what, e) for e in chk.errors]
             state = st.get('state') or {}
             for key in SCENE_STATE_NODE_KEYS:
                 for n in state.get(key, []):
