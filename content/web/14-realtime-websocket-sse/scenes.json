@@ -1,0 +1,405 @@
+{
+ "scenes": [
+  {
+   "id": "push",
+   "title": "伺服器有新消息，怎麼讓瀏覽器知道",
+   "legend": "四種做法各走一遍，格子裡是這一刻在做的事。",
+   "nodes": [
+    {
+     "id": "c",
+     "label": "瀏覽器"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "c",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "短輪詢：定期問一次",
+     "body": "HTTP 是用戶端問、伺服器答。匯率變了，伺服器沒辦法主動開口。最直接的做法是瀏覽器每隔一段時間送一個請求，試著「拉」回事件。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "有新的嗎",
+       "s": "查"
+      },
+      "tags": {
+       "right": "短輪詢"
+      }
+     }
+    },
+    {
+     "title": "短輪詢：多數時候回空的",
+     "body": "沒有新資料就回空的，等一陣子再問。要越即時就得問越頻繁，頻率可能對伺服器、網路或兩者造成無法接受的負擔。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc6202#section-2.1\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "status": {
+       "s": "bad"
+      },
+      "data": {
+       "c": "等一下再問",
+       "s": "沒有（空的）"
+      },
+      "tags": {
+       "right": "短輪詢"
+      }
+     }
+    },
+    {
+     "title": "長輪詢：請求掛在伺服器上",
+     "body": "瀏覽器送請求，伺服器不馬上回，只有在事件發生、狀態改變或逾時才回應。請求在伺服器那邊「掛著」等。",
+     "state": {
+      "on": [
+       "c",
+       "s"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "等回應",
+       "s": "掛著等事件"
+      },
+      "tags": {
+       "right": "長輪詢"
+      }
+     }
+    },
+    {
+     "title": "長輪詢：有事才回，回完馬上再發",
+     "body": "事件發生，伺服器才回應。瀏覽器收到通常立刻再發下一個請求，所以每則消息至少一個請求。逾時不能設太長，否則會先收到伺服器的 408 或代理的 504。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "收到，再發",
+       "s": "有事件了"
+      },
+      "tags": {
+       "right": "長輪詢"
+      }
+     }
+    },
+    {
+     "title": "SSE：一個 GET，回應一直開著",
+     "body": "瀏覽器用 EventSource 發一個 GET，伺服器回 <code>text/event-stream</code>，回應不結束。有事件就往裡面寫一段。只有伺服器到瀏覽器一個方向。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "EventSource",
+       "s": "回應開著"
+      },
+      "tags": {
+       "right": "SSE"
+      }
+     }
+    },
+    {
+     "title": "SSE：事件一筆一筆流下來",
+     "body": "每秒一筆匯率，每一筆是「欄位名:值」幾行加一個空行。斷線了瀏覽器自動重連，用 Last-Event-ID 告訴伺服器從哪一筆接著送。",
+     "note": {
+      "label": "適合什麼",
+      "text": "只要伺服器推、不用瀏覽器回話的情境：匯率看板、通知。"
+     },
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "status": {
+       "s": "ok"
+      },
+      "data": {
+       "c": "收 id:1、2、3",
+       "s": "同一個回應"
+      },
+      "tags": {
+       "right": "SSE"
+      }
+     }
+    },
+    {
+     "title": "WebSocket：先用 HTTP 升級",
+     "body": "瀏覽器送一個帶 <code>Upgrade: websocket</code> 的 GET，伺服器同意就回 101 Switching Protocols。之後同一條 TCP 連線改講 WebSocket。握手細節在下一段。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "Upgrade",
+       "s": "101"
+      },
+      "tags": {
+       "right": "WebSocket"
+      }
+     }
+    },
+    {
+     "title": "WebSocket：兩個方向隨時送",
+     "body": "升級之後沒有請求回應的順序限制，瀏覽器送訊框、伺服器送訊框，誰有話誰講。",
+     "state": {
+      "done": [
+       "c",
+       "s"
+      ],
+      "on": [
+       "c",
+       "s"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "送訊框",
+       "s": "也送訊框"
+      },
+      "tags": {
+       "right": "WebSocket"
+      }
+     }
+    },
+    {
+     "title": "怎麼選",
+     "body": "只有伺服器推，SSE 最省事，就是普通 HTTP。要雙向、要低延遲，WebSocket。只能用最普通的 HTTP、對即時要求不高，輪詢也行。上面的表有延遲、連線數、穿過代理的比較。",
+     "note": {
+      "label": "面試一句話",
+      "text": "方向與延遲決定選哪一個：單向推用 SSE，雙向用 WebSocket，其餘才輪詢。"
+     },
+     "state": {
+      "done": [
+       "c",
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "需求：方向？",
+       "s": "延遲？"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ws",
+   "title": "WebSocket 握手",
+   "legend": "金鑰與 Accept 的值是 RFC 6455 的範例值，課文用 curl 實測過。",
+   "nodes": [
+    {
+     "id": "c",
+     "label": "瀏覽器"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "c",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "GET 加 Upgrade：邀請換協定",
+     "body": "開場握手刻意長得像 HTTP，所以可以跟 HTTP 共用 80 與 443。瀏覽器送 GET，帶 <code>Upgrade: websocket</code>、<code>Connection: Upgrade</code> 與一把隨機的 <code>Sec-WebSocket-Key</code>。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc6455#section-1.3\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "送 Key",
+       "s": "收到 GET"
+      },
+      "tags": {
+       "right": "Upgrade: websocket"
+      }
+     }
+    },
+    {
+     "title": "伺服器算 Accept",
+     "body": "伺服器把收到的 Key 接上 RFC 寫死的 GUID，做 SHA-1，再轉 Base64，得到 <code>Sec-WebSocket-Accept</code>。用途是證明伺服器真的懂 WebSocket，不是隨便一個 HTTP 伺服器誤回 101。",
+     "note": {
+      "label": "課文的算式",
+      "text": "範例 Key 算出來是 s3pPLMBiTxaQ9kYGzzhZRbK+xOo=，下面那段 Python 三行就能驗。"
+     },
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "data": {
+       "c": "等",
+       "s": "SHA-1 → Base64"
+      },
+      "tags": {
+       "right": "Sec-WebSocket-Accept"
+      }
+     }
+    },
+    {
+     "title": "101 Switching Protocols",
+     "body": "伺服器同意，回 101，帶 Upgrade 與算好的 Accept。瀏覽器比對 Accept 對了，握手完成。伺服器也可以不理，回普通的回應，課文實測沒帶 Upgrade 直接 GET 回的是 400。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "比對 Accept ✓",
+       "s": "101"
+      },
+      "tags": {
+       "right": "101"
+      }
+     }
+    },
+    {
+     "title": "同一條 TCP，改講 WebSocket",
+     "body": "從這之後不再是 HTTP 的請求回應，而是一個個訊框（frame）。瀏覽器送出的文字訊框一定有遮罩（mask），伺服器送的沒有。",
+     "state": {
+      "done": [
+       "s"
+      ],
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "有遮罩的訊框",
+       "s": "收"
+      },
+      "tags": {
+       "right": "資料訊框"
+      }
+     }
+    },
+    {
+     "title": "伺服器回訊框",
+     "body": "伺服器隨時可以送，不用等瀏覽器問。課文的示範是 echo：送「USD/TWD?」回「echo: USD/TWD?」。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "收",
+       "s": "沒遮罩的訊框"
+      },
+      "tags": {
+       "right": "資料訊框"
+      }
+     }
+    },
+    {
+     "title": "Ping 與 Pong：確認對方還在",
+     "body": "伺服器送 Ping，瀏覽器回 Pong。閒置太久中間的代理會把連線收掉，課文裡 Nginx 的 proxy_read_timeout 預設 60 秒，所以要定時 Ping 或把逾時調長。",
+     "state": {
+      "on": [
+       "c",
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "Pong",
+       "s": "Ping"
+      },
+      "tags": {
+       "right": "控制訊框"
+      }
+     }
+    },
+    {
+     "title": "Close：雙方各送一個",
+     "body": "要結束時一方送 Close 訊框，另一方也回一個 Close，然後才關 TCP。這樣兩邊都知道是正常結束，不是斷線。",
+     "note": {
+      "label": "面試一句話",
+      "text": "WebSocket 用一個 HTTP 請求升級，之後同一條 TCP 兩個方向隨時送訊框。Accept 證明對方懂這個協定。"
+     },
+     "state": {
+      "done": [
+       "c",
+       "s"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "Close",
+       "s": "Close"
+      },
+      "tags": {
+       "right": "結束"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,366 @@
+{
+ "scenes": [
+  {
+   "id": "hol",
+   "title": "Keep-Alive、隊頭阻塞與多路複用",
+   "legend": "三個請求、一條連線。格子裡是連線上正在跑的東西。",
+   "nodes": [
+    {
+     "id": "br",
+     "label": "瀏覽器"
+    },
+    {
+     "id": "conn",
+     "label": "連線"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "br",
+     "conn"
+    ],
+    [
+     "conn",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "三個請求要送：HTML、CSS、一張大圖",
+     "body": "每開一條新連線都要先付一趟 TCP 交握、再一趟 TLS 握手。所以 HTTP/1.1 預設持久連線，讓多個請求走同一條。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc9112#section-9.3\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "br"
+      ],
+      "data": {
+       "br": "3 個請求",
+       "conn": "HTTP/1.1"
+      }
+     }
+    },
+    {
+     "title": "HTTP/1.1：一次只能跑一個",
+     "body": "同一條連線上，下一個請求要等上一個回應回來。HTML 先跑，CSS 與大圖在瀏覽器這邊排隊。",
+     "note": {
+      "label": "Connection: keep-alive",
+      "text": "HTTP/1.1 不寫也會保持連線，要關才寫 Connection: close。這行是 HTTP/1.0 留下來的寫法。"
+     },
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "br>conn": "go",
+       "conn>s": "go"
+      },
+      "data": {
+       "br": "排隊：CSS、圖",
+       "conn": "HTML 在跑",
+       "s": "處理 HTML"
+      }
+     }
+    },
+    {
+     "title": "大圖很慢：後面的全部卡住",
+     "body": "輪到大圖時，它回得慢，排在後面的請求只能等。這叫隊頭阻塞（head-of-line blocking）：隊伍最前面那個卡住，後面全部動不了。管線化允許先把請求連續送出，但伺服器一定要照順序回，所以沒解決。",
+     "state": {
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "conn>s": "go"
+      },
+      "status": {
+       "conn": "bad"
+      },
+      "data": {
+       "br": "等大圖",
+       "conn": "大圖卡住",
+       "s": "慢"
+      },
+      "tags": {
+       "right": "應用層隊頭阻塞"
+      }
+     }
+    },
+    {
+     "title": "繞路：多開幾條連線",
+     "body": "瀏覽器對同一個主機開好幾條連線（常見上限 6 條），每條各跑一個請求。代價是每條都要再付一次交握與握手，壅塞視窗也要重新從慢啟動長。",
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "br>conn": "go"
+      },
+      "data": {
+       "conn": "開 3 條",
+       "s": "3 個同時"
+      },
+      "tags": {
+       "right": "多連線"
+      }
+     }
+    },
+    {
+     "title": "HTTP/2：一條連線切成很多串流",
+     "body": "每組請求回應是一個串流（stream），訊息切成一塊塊二進位的訊框（frame），不同串流的訊框在同一條連線上交錯傳送。用戶端開的串流用奇數編號：1、3、5。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc9113#section-5\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "標頭壓縮",
+      "text": "HPACK 用兩張對照表，第二個請求的 user-agent、cookie 跟第一個一樣，就只送一個小小的編號。"
+     },
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "br>conn": "go",
+       "conn>s": "go"
+      },
+      "status": {
+       "conn": "ok"
+      },
+      "data": {
+       "conn": "串流 1、3、5 交錯",
+       "s": "3 個同時"
+      },
+      "tags": {
+       "right": "HTTP/2 多路複用"
+      }
+     }
+    },
+    {
+     "title": "TCP 掉一包：所有串流一起等",
+     "body": "HTTP/2 還是跑在一條 TCP 上。TCP 保證有序，中間一個封包遺失，後面三個串流的資料全部卡住等重傳，就算那一包只屬於串流 3。阻塞從應用層搬到了傳輸層。",
+     "state": {
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "conn>s": "mixed"
+      },
+      "drops": {
+       "conn>s": "✗ 掉一包"
+      },
+      "status": {
+       "conn": "bad"
+      },
+      "data": {
+       "conn": "1、3、5 全部等",
+       "s": "重傳"
+      },
+      "tags": {
+       "right": "傳輸層隊頭阻塞"
+      }
+     }
+    },
+    {
+     "title": "HTTP/3：QUIC 讓串流各走各的",
+     "body": "QUIC 跑在 UDP 上，自己管每條串流的順序與重傳。串流 3 掉一包只有它自己要等，串流 1 和 5 繼續前進。上面那張圖的第三排畫的就是這個。",
+     "note": {
+      "label": "面試一句話",
+      "text": "HTTP/1.1 一條連線一次一個；HTTP/2 一條連線交錯跑但共用一條 TCP；HTTP/3 用 QUIC 讓每條串流獨立。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "s"
+      ],
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "conn>s": "go"
+      },
+      "status": {
+       "conn": "ok"
+      },
+      "data": {
+       "conn": "QUIC：3 等，1、5 走",
+       "s": "HTTP/3"
+      },
+      "tags": {
+       "right": "HTTP/3"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "etag",
+   "title": "Cache-Control、ETag 與 304",
+   "legend": "數字照課文對本站首頁的實測：max-age=600、age: 16。",
+   "nodes": [
+    {
+     "id": "br",
+     "label": "瀏覽器"
+    },
+    {
+     "id": "cache",
+     "label": "瀏覽器快取"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "br",
+     "cache"
+    ],
+    [
+     "cache",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "第一次要：快取沒有，去拿",
+     "body": "瀏覽器要首頁，快取裡沒有，送一般的 GET。伺服器回 200 加內容，標頭有 <code>cache-control: max-age=600</code> 與 <code>etag</code>。快取把內容連標頭一起存起來。",
+     "state": {
+      "on": [
+       "br",
+       "s"
+      ],
+      "flow": {
+       "br>cache": "go",
+       "cache>s": "go"
+      },
+      "data": {
+       "cache": "未命中",
+       "s": "200 + ETag"
+      }
+     }
+    },
+    {
+     "title": "10 分鐘內再要：新鮮，直接用",
+     "body": "回應的年齡（Age）還沒超過 max-age 就是新鮮的。瀏覽器完全不連線，直接用存著的那份。這份在中間的 CDN 已經放了 16 秒，所以拿到時只剩 584 秒新鮮。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc9111#section-4.2\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "Expires",
+      "text": "舊式的過期時間。同時有 max-age 時一定要忽略 Expires。"
+     },
+     "state": {
+      "done": [
+       "s"
+      ],
+      "on": [
+       "br",
+       "cache"
+      ],
+      "flow": {
+       "br>cache": "go"
+      },
+      "status": {
+       "cache": "ok"
+      },
+      "data": {
+       "cache": "新鮮：age < 600",
+       "s": "沒被打到"
+      }
+     }
+    },
+    {
+     "title": "過期了：帶 ETag 問「變了沒」",
+     "body": "超過 600 秒就是過期。瀏覽器不直接丟掉，而是送條件式請求，帶 <code>If-None-Match</code> 與存著的 ETag，問伺服器這份變了沒。",
+     "note": {
+      "label": "ETag 對 Last-Modified",
+      "text": "ETag 是不透明的版本字串。修改時間不好保存、或 HTTP 日期只到一秒的精度不夠時，它比修改日期可靠。"
+     },
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "cache",
+       "s"
+      ],
+      "flow": {
+       "cache>s": "go"
+      },
+      "data": {
+       "cache": "過期",
+       "s": "If-None-Match"
+      }
+     }
+    },
+    {
+     "title": "沒變：304，不帶內容",
+     "body": "伺服器比對 ETag 一樣，回 304 Not Modified，不帶內容，只帶新的快取標頭。快取更新新鮮度，繼續用原本那份。省下的是整份內容的傳輸。",
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "cache"
+      ],
+      "flow": {
+       "cache>s": "back"
+      },
+      "status": {
+       "cache": "ok"
+      },
+      "data": {
+       "cache": "續用，重新計時",
+       "s": "304"
+      }
+     }
+    },
+    {
+     "title": "變了：200，換新的",
+     "body": "ETag 對不上，伺服器回 200 加新內容與新的 ETag。快取用新內容換掉舊的，從頭計時。",
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "cache"
+      ],
+      "flow": {
+       "cache>s": "back"
+      },
+      "data": {
+       "cache": "換新",
+       "s": "200 + 新 ETag"
+      }
+     }
+    },
+    {
+     "title": "no-cache 與 no-store 差在哪",
+     "body": "<code>no-cache</code> 是「每次都要先問過才能用」，等於每次都走過期那條路，304 還是省得到內容。<code>no-store</code> 是「根本不准存」，每次都是完整的 200。",
+     "note": {
+      "label": "面試一句話",
+      "text": "新鮮度決定要不要問，驗證器決定問了之後能不能省內容。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "cache",
+       "s"
+      ],
+      "flow": {
+       "cache>s": "go"
+      },
+      "data": {
+       "cache": "no-cache：每次問",
+       "s": "304 或 200"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -59,6 +59,12 @@ var NotesScene = {
       tags: { left: tags.left || '', right: tags.right || '' }
     };
   },
+  /* 估字寬（px）：全形一個字寬、半形約 0.56 個字寬。格子裡的字超過格寬就用 textLength 壓縮 */
+  textWidth: function (str, px) {
+    var w = 0;
+    for (var i = 0; i < str.length; i++) w += (str.charCodeAt(i) > 0x2E7F ? 1 : 0.56) * px;
+    return Math.round(w * 100) / 100;
+  },
   clampStep: function (n, total) {
     var v = parseInt(n, 10);
     if (isNaN(v) || v < 0) return 0;
@@ -74,6 +80,12 @@ if (typeof document !== 'undefined') (function () {
     var e = document.createElementNS(NS, tag);
     for (var k in attrs) e.setAttribute(k, attrs[k]);
     if (text != null) e.textContent = text;
+    return e;
+  }
+  /* 格子裡的字：超過可用寬度就壓縮字距與字形，字還是讀得到，不會超出框 */
+  function fitText(attrs, text, px, maxW) {
+    var e = el('text', attrs, text);
+    if (NotesScene.textWidth(text, px) > maxW) { e.setAttribute('textLength', maxW); e.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
     return e;
   }
   /* 被擋掉的小圓點：直線走到一半就往下掉；折線就照原路走 */
@@ -154,8 +166,8 @@ if (typeof document !== 'undefined') (function () {
         var g = el('g', { class: cls, 'data-b': n.id });
         g.appendChild(el('rect', { x: P.x, y: P.y, width: P.w, height: P.h, rx: 10 }));
         var data = m.data[n.id];
-        g.appendChild(el('text', { x: P.x + P.w / 2, y: P.y + P.h / 2 + (data ? -2 : 5), 'text-anchor': 'middle' }, n.label));
-        if (data) g.appendChild(el('text', { class: 'sc-data', x: P.x + P.w / 2, y: P.y + P.h - 8, 'text-anchor': 'middle' }, data));
+        g.appendChild(fitText({ x: P.x + P.w / 2, y: P.y + P.h / 2 + (data ? -2 : 5), 'text-anchor': 'middle' }, n.label, 13, P.w - 10));
+        if (data) g.appendChild(fitText({ class: 'sc-data', x: P.x + P.w / 2, y: P.y + P.h - 8, 'text-anchor': 'middle' }, data, 11, P.w - 8));
         svg.appendChild(g);
         if (m.counts[n.id]) svg.appendChild(el('text', { class: 'sc-cnt' + (m.on.has(n.id) ? ' on' : ''), x: P.x + P.w / 2, y: P.y - 10, 'text-anchor': 'middle' }, m.counts[n.id]));
       });

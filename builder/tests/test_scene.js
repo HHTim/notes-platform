@@ -42,6 +42,12 @@ assert.strictEqual(m.title, '一');
 assert.strictEqual(S.stepModel(sc, 1).on.size, 0);
 assert.strictEqual(S.stepModel(sc, 1).note, null);
 
+// 估字寬：中文一個字一個字寬、英數約 0.56 個字寬；超過格子就要壓縮
+assert.strictEqual(S.textWidth('ab', 10), 11.2);
+assert.strictEqual(S.textWidth('中文', 10), 20);
+assert.ok(S.textWidth('application_backend', 13) > 96);
+assert.ok(S.textWidth('伺服器', 13) < 96);
+
 // 記步的範圍與儲存鍵
 assert.strictEqual(S.clampStep(9, 3), 2); assert.strictEqual(S.clampStep(-1, 3), 0); assert.strictEqual(S.clampStep('x', 3), 0);
 assert.strictEqual(S.clampStep('2', 3), 2);
