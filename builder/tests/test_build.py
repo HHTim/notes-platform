@@ -150,10 +150,10 @@ class TestBuild(unittest.TestCase):
         for var, val in (('--paper', '#F4EEE4'), ('--surface', '#FAF6EF'), ('--sunk', '#ECE5D9'),
                          ('--line', '#DDD5C7'), ('--ink', '#1F1D1A'), ('--ink2', '#4A4640'), ('--mut', '#857D72'),
                          ('--peach', '#DF6E52'), ('--gold', '#DF6E52'), ('--gold-deep', '#B5452B'),
-                         ('--no', '#B8322A'), ('--danger', '#B8322A'), ('--no-soft', '#F3D3CD'),
+                         ('--no', '#9E2430'), ('--danger', '#9E2430'), ('--no-soft', '#F3D3CD'),
                          ('--mint-soft', '#E3EFD8'), ('--peach-soft', '#FBDDC2'),
                          ('--violet-soft', '#E9E0F3'), ('--blue-soft', '#DCE7F3'),
-                         ('--code', '#EAE3D8'), ('--code-ink', '#2D2B28'), ('--code-text', '#ECE7DF')):
+                         ('--code', '#E0D6C6'), ('--code-ink', '#2D2B28'), ('--code-text', '#ECE7DF')):
             self.assertIn('%s:%s;' % (var, val), light, var)
         for var in ('--violet-soft', '--blue-soft', '--no-soft', '--shadow-card'):
             self.assertIn(var + ':', dark, var)
@@ -164,6 +164,31 @@ class TestBuild(unittest.TestCase):
         self.assertIn('.opt.wrongpick,.dopts li.wrongpick{background:var(--no-soft);border-color:var(--no)}', css)
         self.assertIn('.opt.wrongpick .l,.dopts li.wrongpick .l{background:var(--no);color:var(--on-ink)}', css)
         self.assertIn('.qq.ng{border-color:var(--no)}', css)   # 答錯那題的外框也用錯誤色
+
+    @staticmethod
+    def _lab(hex6):
+        """sRGB 色號轉 CIE Lab，算色差用（ΔE 2 左右人眼就難分、10 以上才算得上不同色）"""
+        import math
+        def lin(c):
+            c /= 255
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, b = (lin(int(hex6[i:i + 2], 16)) for i in (1, 3, 5))
+        x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+        f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+        return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
+
+    def test_paper_colors_distinguishable(self):
+        """2026-12-02 審查：值不同不代表分得出來。該分開的顏色對，色差要夠大"""
+        css = (self.out / 'style.css').read_text(encoding='utf-8')
+        for theme, pat in (('亮', r':root\{(.*?)\}'), ('暗', r':root\[data-theme="dark"\]\{(.*?)\}')):
+            d = dict(re.findall(r'(--[a-z0-9-]+):(#[0-9A-Fa-f]{6})', re.search(pat, css, re.S).group(1)))
+            dist = lambda a, b: sum((p - q) ** 2 for p, q in zip(self._lab(d[a]), self._lab(d[b]))) ** .5
+            for a, b, floor in (('--gold-deep', '--danger', 15), ('--peach', '--no', 15), ('--code', '--sunk', 5), ('--code', '--paper', 8)):
+                self.assertGreaterEqual(dist(a, b), floor, '%s色 %s 與 %s 太像' % (theme, a, b))
+        # 練習解說框（底是 --sunk）裡的行內程式碼要換成卡片底，才看得出是一塊
+        self.assertIn('.exp code,.dexp code{background:var(--surface)}', css)
 
     def test_paper_cards_and_mono_labels(self):
         """紙感：卡片有極淡影子、頂欄改細線、編號與標籤用等寬字"""
