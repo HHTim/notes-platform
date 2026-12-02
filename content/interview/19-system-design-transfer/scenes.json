@@ -1,0 +1,477 @@
+{
+ "scenes": [
+  {
+   "id": "intra",
+   "title": "同行轉帳：鎖定、檢查、寫分錄",
+   "legend": "A 轉 300 給 B；餘額數字是示意用。",
+   "nodes": [
+    {
+     "id": "req",
+     "label": "轉帳請求"
+    },
+    {
+     "id": "idem",
+     "label": "冪等檢查"
+    },
+    {
+     "id": "lock",
+     "label": "鎖兩個帳戶"
+    },
+    {
+     "id": "check",
+     "label": "檢查餘額"
+    },
+    {
+     "id": "write",
+     "label": "改餘額寫分錄"
+    },
+    {
+     "id": "commit",
+     "label": "提交"
+    }
+   ],
+   "links": [
+    [
+     "req",
+     "idem"
+    ],
+    [
+     "idem",
+     "lock"
+    ],
+    [
+     "lock",
+     "check"
+    ],
+    [
+     "check",
+     "write"
+    ],
+    [
+     "write",
+     "commit"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "請求進來：A 轉 300 給 B",
+     "body": "整段流程放在同一筆資料庫交易裡，任何一步失敗就整筆還原，不會出現「扣了錢沒入帳」。",
+     "note": {
+      "label": "一句話定義",
+      "text": "冪等檢查、鎖兩個帳戶、檢查餘額、改餘額、寫兩筆分錄，全部在一筆交易裡；鎖帳戶照固定順序。"
+     },
+     "state": {
+      "on": [
+       "req"
+      ],
+      "tags": {
+       "right": "A 餘額 1,000"
+      }
+     }
+    },
+    {
+     "title": "冪等鍵沒見過，往下走",
+     "body": "先拿這筆轉帳的冪等鍵去查有沒有處理過。沒有，就記下來往下走。有，就直接回上次的結果，不再扣款。",
+     "note": {
+      "label": "為什麼放第一步",
+      "text": "使用者連按兩次、App 重送，都會帶同一把冪等鍵。擋在最前面最便宜。"
+     },
+     "state": {
+      "done": [
+       "req"
+      ],
+      "on": [
+       "idem"
+      ],
+      "flow": {
+       "req>idem": "go"
+      },
+      "tags": {
+       "right": "A 餘額 1,000"
+      }
+     }
+    },
+    {
+     "title": "照帳號排序，先鎖 A 再鎖 B",
+     "body": "用 <code>SELECT … FOR UPDATE</code> 鎖住兩個帳戶的列，其他交易改不了。鎖的順序固定照帳號排序：A 轉 B 和 B 轉 A 都是先鎖 A，交易就排成一條佇列。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlocks-handling.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "反過來會怎樣",
+      "text": "A 轉 B 先鎖 A、B 轉 A 先鎖 B，兩筆交易各握一把、互等對方，就是死結。實跑：不固定順序 175 次死結，固定順序 0 次。"
+     },
+     "state": {
+      "done": [
+       "req",
+       "idem"
+      ],
+      "on": [
+       "lock"
+      ],
+      "flow": {
+       "idem>lock": "go"
+      },
+      "data": {
+       "lock": "A → B"
+      },
+      "tags": {
+       "right": "A 餘額 1,000"
+      }
+     }
+    },
+    {
+     "title": "餘額夠，繼續",
+     "body": "在鎖住的狀態下讀 A 的餘額：1,000 大於 300，可以轉。不夠就整筆還原，鎖一起放掉。",
+     "note": {
+      "label": "為什麼要鎖住才讀",
+      "text": "不鎖就讀，讀到的數字可能下一毫秒就被別筆轉帳改掉，變成超扣。"
+     },
+     "state": {
+      "done": [
+       "req",
+       "idem",
+       "lock"
+      ],
+      "on": [
+       "check"
+      ],
+      "flow": {
+       "lock>check": "go"
+      },
+      "data": {
+       "check": "1,000 ≥ 300"
+      },
+      "tags": {
+       "right": "A 餘額 1,000"
+      }
+     }
+    },
+    {
+     "title": "A −300、B +300，寫兩筆分錄",
+     "body": "改兩個帳戶的餘額，再寫兩筆分錄：A −300、B +300，加總為 0。餘額是結果，分錄是證據，兩個都要。",
+     "note": {
+      "label": "雙重記帳",
+      "text": "每一筆錢的移動都有一借一貸，任何時刻所有分錄加總都是 0，對帳就是在檢查這件事。"
+     },
+     "state": {
+      "done": [
+       "req",
+       "idem",
+       "lock",
+       "check"
+      ],
+      "on": [
+       "write"
+      ],
+      "flow": {
+       "check>write": "go"
+      },
+      "data": {
+       "write": "−300 ／ +300"
+      },
+      "tags": {
+       "right": "A 餘額 700"
+      }
+     }
+    },
+    {
+     "title": "提交；同一把冪等鍵再送，在第二格就回頭",
+     "body": "提交後鎖放掉。同一筆請求再送一次，冪等檢查查到「已處理過」，直接回上次的結果，不再扣款。",
+     "note": {
+      "label": "實跑",
+      "text": "「重送：冪等鍵 k-001 已處理過，不再扣款」，見下方輸出第 2 行。"
+     },
+     "state": {
+      "done": [
+       "req",
+       "idem",
+       "lock",
+       "check",
+       "write",
+       "commit"
+      ],
+      "flow": {
+       "req>idem": "mixed"
+      },
+      "drops": {
+       "req>idem": "✗ 已處理過"
+      },
+      "status": {
+       "commit": "ok"
+      },
+      "tags": {
+       "right": "A 餘額 700"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "saga",
+   "title": "跨行轉帳：Saga 與補償",
+   "legend": "上面的狀態圖是總覽，這裡一步一步走；金額示意用。",
+   "nodes": [
+    {
+     "id": "cust",
+     "label": "客戶帳戶",
+     "row": 0
+    },
+    {
+     "id": "mid",
+     "label": "轉出中間帳戶",
+     "row": 0
+    },
+    {
+     "id": "peer",
+     "label": "對方銀行",
+     "row": 0
+    },
+    {
+     "id": "orch",
+     "label": "協調者",
+     "row": 1
+    },
+    {
+     "id": "outbox",
+     "label": "Outbox",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "cust",
+     "mid"
+    ],
+    [
+     "mid",
+     "peer"
+    ],
+    [
+     "orch",
+     "outbox"
+    ],
+    [
+     "outbox",
+     "peer"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "已受理",
+     "body": "跨行的對方不在我們的資料庫裡，沒辦法用一筆交易做完。改成幾個本地交易依序做（Saga），每一步失敗都有對應的補償。協調者記住目前走到哪一步。<a class=\"fixsrc\" href=\"https://microservices.io/patterns/data/saga.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "為什麼要協調者",
+      "text": "編排式 Saga：一個協調者記住狀態、決定下一步；參與者必須冪等，暫時失敗時才能重做。"
+     },
+     "state": {
+      "on": [
+       "orch"
+      ],
+      "data": {
+       "cust": "1,000"
+      },
+      "tags": {
+       "right": "狀態：已受理"
+      }
+     }
+    },
+    {
+     "title": "扣款：錢移到中間帳戶",
+     "body": "不是直接把錢「送出去」，而是客戶帳戶 −300、銀行的轉出中間帳戶 +300，兩筆分錄加總仍是 0。錢在任何時刻都看得到在哪個帳戶。",
+     "note": {
+      "label": "順便解掉一個問題",
+      "text": "Saga 沒有隔離，並行的 Saga 可能讀到中間狀態。錢先移到中間帳戶，客戶在「已扣款」之後就看不到那筆錢，不會被重複花掉。"
+     },
+     "state": {
+      "done": [
+       "orch"
+      ],
+      "on": [
+       "cust",
+       "mid"
+      ],
+      "flow": {
+       "cust>mid": "go"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "300"
+      },
+      "tags": {
+       "right": "狀態：已扣款"
+      }
+     }
+    },
+    {
+     "title": "指令寫進 Outbox，跟扣款同一筆交易",
+     "body": "「要送給清算機構的指令」跟扣款寫在同一筆本地交易裡的 Outbox 表。服務必須原子地更新資料庫並送出訊息，而橫跨資料庫與訊息代理的分散式交易常常不可行。<a class=\"fixsrc\" href=\"https://microservices.io/patterns/data/transactional-outbox.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "不這樣做會怎樣",
+      "text": "先扣款再送訊息，送的時候當機，錢扣了指令沒出去。先送再扣款，扣款失敗指令已經出去。兩邊都不對。"
+     },
+     "state": {
+      "done": [
+       "orch",
+       "cust",
+       "mid"
+      ],
+      "on": [
+       "outbox"
+      ],
+      "flow": {
+       "orch>outbox": "go"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "300"
+      },
+      "tags": {
+       "right": "狀態：已扣款"
+      }
+     }
+    },
+    {
+     "title": "另一個程序把指令送出",
+     "body": "一個獨立的程序讀 Outbox、送給對方銀行、標記已送。送了沒回覆之前，狀態是「已送出」，這是最危險的一段。",
+     "note": {
+      "label": "同一個轉帳序號",
+      "text": "重送要帶同一個序號，對方才能認出是同一筆，不會入帳兩次。"
+     },
+     "state": {
+      "done": [
+       "orch",
+       "cust",
+       "mid",
+       "outbox"
+      ],
+      "on": [
+       "peer"
+      ],
+      "flow": {
+       "outbox>peer": "go"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "300"
+      },
+      "tags": {
+       "right": "狀態：已送出"
+      }
+     }
+    },
+    {
+     "title": "對方成功：中間帳戶結清",
+     "body": "對方回覆入帳成功，從中間帳戶結清那 300，轉帳完成。",
+     "state": {
+      "done": [
+       "orch",
+       "cust",
+       "outbox",
+       "peer"
+      ],
+      "on": [
+       "mid"
+      ],
+      "flow": {
+       "mid>peer": "go"
+      },
+      "status": {
+       "peer": "ok"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "0"
+      },
+      "tags": {
+       "right": "狀態：完成"
+      }
+     }
+    },
+    {
+     "title": "另一條路：對方拒絕",
+     "body": "回到「已送出」。對方回覆拒絕（帳號不存在、對方風控擋下）。錢還在中間帳戶，沒有不見。",
+     "state": {
+      "done": [
+       "orch",
+       "cust",
+       "mid",
+       "outbox"
+      ],
+      "on": [
+       "peer"
+      ],
+      "status": {
+       "peer": "bad"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "300"
+      },
+      "tags": {
+       "right": "狀態：已送出 → 拒絕"
+      }
+     }
+    },
+    {
+     "title": "補償：中間帳戶退回客戶",
+     "body": "反向記兩筆分錄，中間帳戶 −300、客戶 +300。補償本身也要冪等、可重試。重試到上限還不行，就停在明確的狀態、發告警、進人工處理清單。<a class=\"fixsrc\" href=\"https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "人工處理的規矩",
+      "text": "只能透過「再記一筆分錄」改帳，不能直接改資料庫，處理過程要留紀錄。"
+     },
+     "state": {
+      "done": [
+       "orch",
+       "outbox",
+       "peer"
+      ],
+      "on": [
+       "cust",
+       "mid"
+      ],
+      "flow": {
+       "cust>mid": "back"
+      },
+      "data": {
+       "cust": "1,000",
+       "mid": "0"
+      },
+      "tags": {
+       "right": "狀態：已退回"
+      }
+     }
+    },
+    {
+     "title": "逾時或結果不明：先查，不能自動退",
+     "body": "送出之後沒有回覆，可能對方已經入帳、只是回覆丟了。這時用同一個轉帳序號向對方查詢；查不出來才進人工處理。直接補償退款，錢會變成兩份。",
+     "note": {
+      "label": "一句話",
+      "text": "逾時不代表失敗。先查詢，再決定補償或完成。"
+     },
+     "state": {
+      "done": [
+       "orch",
+       "cust",
+       "mid",
+       "outbox"
+      ],
+      "status": {
+       "peer": "off"
+      },
+      "on": [
+       "peer"
+      ],
+      "drops": {
+       "outbox>peer": "？ 沒有回覆"
+      },
+      "data": {
+       "cust": "700",
+       "mid": "300"
+      },
+      "tags": {
+       "right": "狀態：已送出 → 查詢中"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

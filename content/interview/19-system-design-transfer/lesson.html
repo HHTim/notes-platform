@@ -98,6 +98,7 @@ CREATE TABLE journal_entry (                               -- 分錄：只新增
 <li>A 轉 B 先鎖 A、B 轉 A 先鎖 B 的話，兩筆交易會各握一把、互等對方，形成死結。</li>
 <li>每次都用一致的順序處理（示範是照帳號排序），交易就會排成明確的佇列，不會死結。<a class="fixsrc" href="https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlocks-handling.html" target="_blank" rel="noopener">出處</a></li>
 </ul>
+<div class="scene" data-scene="intra"></div>
 <p>以下是示範程式的轉帳方法（Java 21＋JDBC，資料庫是 Docker 的 MySQL 8.4.11）：</p>
 <pre><code>static String transfer(Connection c, String key, String from, String to, long amount, boolean orderedLocks) throws SQLException {
     c.setAutoCommit(false);
@@ -252,6 +253,7 @@ CREATE TABLE journal_entry (                               -- 分錄：只新增
 </svg>
 <figcaption>跨行轉帳的狀態。古銅是最危險的「已送出、還沒有回覆」；逾時不代表失敗，先查詢對方，查不出來才進人工處理，不能自動退款，否則可能對方已入帳、我方又退了一次。</figcaption>
 </figure>
+<div class="scene" data-scene="saga"></div>
 <p>幾個面試常被追問的細節：</p>
 <ul class="plainlist">
 <li><strong>中間帳戶</strong>：扣款時不是直接把錢「送出去」，而是客戶帳戶 −1000、銀行的轉出中間帳戶 +1000，兩筆分錄加總仍是 0。對方成功後再從中間帳戶結清；對方拒絕就反向記兩筆退回客戶。錢在任何時刻都看得到在哪個帳戶。</li>

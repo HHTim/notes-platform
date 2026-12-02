@@ -134,7 +134,9 @@ if (typeof document !== 'undefined') (function () {
           var pd = NotesScene.linkPath(L.pos, parts[0], parts[1]);
           for (var p = 0; p < 4; p++) {
             var die = flow === 'mixed' && p % 2 === 1;
-            var c = el('circle', { class: 'sc-pkt' + (die ? ' die' : ''), r: 5, cx: 0, cy: 0 });
+            /* 動畫開始前圓點會停在 (0,0) 的角落，先藏起來，到它的起跑時間才顯示 */
+            var c = el('circle', { class: 'sc-pkt' + (die ? ' die' : ''), r: 5, cx: 0, cy: 0, opacity: 0 });
+            c.appendChild(el('set', { attributeName: 'opacity', to: 1, begin: (p * 0.3) + 's', fill: 'freeze' }));
             c.appendChild(el('animateMotion', { dur: '1.3s', repeatCount: 'indefinite', begin: (p * 0.3) + 's', path: die ? diePath(pd) : pd }));
             svg.appendChild(c);
           }
