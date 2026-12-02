@@ -1,0 +1,281 @@
+{
+ "scenes": [
+  {
+   "id": "enter",
+   "title": "一個 Enter 鍵之後",
+   "legend": "以 https://www.example.com/products?q=book 為例。實際流程會因快取、Service Worker、CDN 與既有連線而縮短或改道。",
+   "nodes": [
+    {
+     "id": "url",
+     "label": "解析 URL"
+    },
+    {
+     "id": "pre",
+     "label": "快取與 HSTS"
+    },
+    {
+     "id": "dns",
+     "label": "DNS"
+    },
+    {
+     "id": "conn",
+     "label": "TCP／TLS"
+    },
+    {
+     "id": "req",
+     "label": "送請求"
+    },
+    {
+     "id": "srv",
+     "label": "伺服器處理"
+    },
+    {
+     "id": "resp",
+     "label": "收回應"
+    },
+    {
+     "id": "render",
+     "label": "邊收邊畫"
+    }
+   ],
+   "links": [
+    [
+     "url",
+     "pre"
+    ],
+    [
+     "pre",
+     "dns"
+    ],
+    [
+     "dns",
+     "conn"
+    ],
+    [
+     "conn",
+     "req"
+    ],
+    [
+     "req",
+     "srv"
+    ],
+    [
+     "srv",
+     "resp"
+    ],
+    [
+     "resp",
+     "render"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "解析 URL",
+     "body": "瀏覽器把網址拆開：scheme 是 https、主機是 www.example.com、連接埠 443、路徑 /products、查詢字串 q=book。片段（#）留在瀏覽器端，不會送出。",
+     "state": {
+      "on": [
+       "url"
+      ],
+      "data": {
+       "url": "https ／ 443"
+      }
+     }
+    },
+    {
+     "title": "先查快取、HSTS 與 Service Worker",
+     "body": "連線之前先看三件事：HSTS 記錄說這個站一律走 HTTPS、HTTP 快取裡有沒有還新鮮的這一頁、有沒有 Service Worker 要攔截。任何一個命中，後面幾站可以整段跳過。這次假設都沒有。",
+     "note": {
+      "label": "為什麼放這麼前面",
+      "text": "能不出門就不出門。快取命中的頁面連 DNS 都不用查。"
+     },
+     "state": {
+      "done": [
+       "url"
+      ],
+      "on": [
+       "pre"
+      ],
+      "flow": {
+       "url>pre": "go"
+      },
+      "data": {
+       "pre": "都未命中"
+      }
+     }
+    },
+    {
+     "title": "DNS 解析",
+     "body": "瀏覽器、作業系統、遞迴解析器的快取都可能有答案。都沒有，解析器才去問根、TLD 與權威伺服器。拿回來的可能是好幾個位址，瀏覽器依網路狀況挑一個連。",
+     "note": {
+      "label": "逐步看",
+      "text": "這一站的細節在〈網路是怎麼運作的〉的 DNS 場景。"
+     },
+     "state": {
+      "done": [
+       "url",
+       "pre"
+      ],
+      "on": [
+       "dns"
+      ],
+      "flow": {
+       "pre>dns": "go"
+      },
+      "data": {
+       "dns": "拿到位址"
+      }
+     }
+    },
+    {
+     "title": "建立連線：TCP 三向交握，再 TLS 握手",
+     "body": "HTTP/1.1 與 HTTP/2 先用 TCP 三向交握建立連線，再做 TLS 握手談好加密參數、驗證憑證。HTTP/3 走 QUIC，傳輸與 TLS 1.3 合在同一套握手裡，沒有獨立的 TCP 交握。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc9001\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "逐步看",
+      "text": "交握與握手的每一步在〈TCP、UDP 與 TLS 握手〉。"
+     },
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns"
+      ],
+      "on": [
+       "conn"
+      ],
+      "flow": {
+       "dns>conn": "go"
+      },
+      "data": {
+       "conn": "已加密"
+      }
+     }
+    },
+    {
+     "title": "送出 HTTP 請求",
+     "body": "方法與路徑說要什麼：<code>GET /products?q=book</code>。標頭帶上可接受的格式、壓縮方式、語言、快取條件與登入資訊。敏感資料不該放進 URL，就算有 HTTPS，URL 仍會留在瀏覽紀錄與日誌裡。",
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns",
+       "conn"
+      ],
+      "on": [
+       "req"
+      ],
+      "flow": {
+       "conn>req": "go"
+      },
+      "data": {
+       "req": "GET /products"
+      }
+     }
+    },
+    {
+     "title": "伺服器處理",
+     "body": "請求可能先到 CDN、負載平衡器或反向代理，再到 Web 伺服器。靜態檔直接回；動態內容交給應用程式做路由、權限檢查、商業邏輯、快取與資料庫存取。小站可能 CDN 直接回應，大系統可能經過好幾層。",
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns",
+       "conn",
+       "req"
+      ],
+      "on": [
+       "srv"
+      ],
+      "flow": {
+       "req>srv": "go"
+      },
+      "data": {
+       "srv": "代理 → 應用 → 資料庫"
+      }
+     }
+    },
+    {
+     "title": "收到 HTTP 回應",
+     "body": "狀態碼說結果，Content-Type 說內容格式，Cache-Control 決定日後能不能重用。也可能是 301／302 要你去別處、304 用快取、4xx 或 5xx 錯誤。",
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns",
+       "conn",
+       "req",
+       "srv"
+      ],
+      "on": [
+       "resp"
+      ],
+      "flow": {
+       "srv>resp": "go"
+      },
+      "data": {
+       "resp": "200 text/html"
+      }
+     }
+    },
+    {
+     "title": "邊收邊畫",
+     "body": "瀏覽器逐步解析 HTML 建 DOM，發現 CSS、JavaScript、字型、圖片就排程額外請求。解析 CSS 建 CSSOM，兩者合起來算版面、繪製、合成圖層。不是收到整頁才開始。",
+     "note": {
+      "label": "追問",
+      "text": "JavaScript 可能改 DOM 或樣式，也可能延後解析，所以放在哪裡、怎麼載入會影響首次顯示。"
+     },
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns",
+       "conn",
+       "req",
+       "srv",
+       "resp"
+      ],
+      "on": [
+       "render"
+      ],
+      "flow": {
+       "resp>render": "go"
+      },
+      "data": {
+       "render": "DOM → 版面 → 繪製"
+      }
+     }
+    },
+    {
+     "title": "第二次起更快",
+     "body": "HTTP 快取讓沒過期的資源直接用、過期的用 ETag 問一句「變了沒」。連線重用省掉交握與握手。CDN 從離使用者近的節點回應。每一站都可能被跳過，這就是第一步「先查快取」的意義。",
+     "note": {
+      "label": "面試一句話",
+      "text": "從 Enter 到畫面是一條供應鏈，每一站都有快取或重用可以縮短它。"
+     },
+     "state": {
+      "done": [
+       "url",
+       "pre",
+       "dns",
+       "conn",
+       "req",
+       "srv",
+       "resp",
+       "render"
+      ],
+      "status": {
+       "pre": "ok",
+       "conn": "ok"
+      },
+      "data": {
+       "pre": "快取命中",
+       "conn": "連線重用"
+      },
+      "tags": {
+       "right": "第二次：多數站可跳過"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

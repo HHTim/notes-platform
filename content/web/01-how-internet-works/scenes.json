@@ -1,0 +1,226 @@
+{
+ "scenes": [
+  {
+   "id": "dns",
+   "title": "DNS 怎麼把名稱解析成位址",
+   "legend": "以 www.example.com 為例。根與 TLD 回的是「下一站在哪」，由遞迴解析器自己分別去問。",
+   "nodes": [
+    {
+     "id": "br",
+     "label": "瀏覽器快取",
+     "row": 0
+    },
+    {
+     "id": "os",
+     "label": "作業系統快取",
+     "row": 0
+    },
+    {
+     "id": "res",
+     "label": "遞迴解析器",
+     "row": 0
+    },
+    {
+     "id": "root",
+     "label": "根伺服器",
+     "row": 1
+    },
+    {
+     "id": "tld",
+     "label": ".com 的 TLD",
+     "row": 1
+    },
+    {
+     "id": "auth",
+     "label": "權威伺服器",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "br",
+     "os"
+    ],
+    [
+     "os",
+     "res"
+    ],
+    [
+     "res",
+     "root"
+    ],
+    [
+     "res",
+     "tld"
+    ],
+    [
+     "res",
+     "auth"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "瀏覽器先看自己的快取",
+     "body": "裝置要連 www.example.com，第一站是瀏覽器自己的 DNS 快取。最近查過、還沒過期，這裡就直接拿到位址，整條流程到此結束。這次假設沒有。",
+     "note": {
+      "label": "快取在哪",
+      "text": "瀏覽器、作業系統、遞迴解析器各有一層快取，哪一層命中就在哪一層停。"
+     },
+     "state": {
+      "on": [
+       "br"
+      ],
+      "data": {
+       "br": "未命中"
+      }
+     }
+    },
+    {
+     "title": "再問作業系統",
+     "body": "瀏覽器沒有，就問作業系統的解析器。它也有一份快取，可能別的程式剛查過同一個名稱。這次也沒有。",
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "os"
+      ],
+      "flow": {
+       "br>os": "go"
+      },
+      "data": {
+       "br": "未命中",
+       "os": "未命中"
+      }
+     }
+    },
+    {
+     "title": "交給遞迴解析器",
+     "body": "作業系統把問題送給設定的遞迴解析器（通常是 ISP 或公司網路提供的，也可能是公用的）。解析器先查自己的快取，沒有才沿著 DNS 階層去找。",
+     "note": {
+      "label": "為什麼叫遞迴",
+      "text": "裝置只問它一次，剩下的事它全包，一路問到有答案為止。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "os"
+      ],
+      "on": [
+       "res"
+      ],
+      "flow": {
+       "os>res": "go"
+      },
+      "data": {
+       "res": "未命中"
+      }
+     }
+    },
+    {
+     "title": "問根伺服器：.com 在哪",
+     "body": "解析器先問根名稱伺服器。根不知道 www.example.com 的位址，只回一個指引：「.com 的 TLD 伺服器在這些位址」。",
+     "note": {
+      "label": "指引（referral）",
+      "text": "根沒有替解析器往下轉發，只告訴它下一站在哪，解析器要自己再去問。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "os"
+      ],
+      "on": [
+       "res",
+       "root"
+      ],
+      "flow": {
+       "res>root": "go"
+      },
+      "data": {
+       "root": "→ .com 在哪"
+      }
+     }
+    },
+    {
+     "title": "問 TLD 伺服器：example.com 在哪",
+     "body": "解析器拿著指引去問 .com 的 TLD 伺服器。它一樣不知道最後答案，回「example.com 的權威名稱伺服器在這」。",
+     "state": {
+      "done": [
+       "br",
+       "os",
+       "root"
+      ],
+      "on": [
+       "res",
+       "tld"
+      ],
+      "flow": {
+       "res>tld": "go"
+      },
+      "data": {
+       "root": "已問過",
+       "tld": "→ 權威在哪"
+      }
+     }
+    },
+    {
+     "title": "問權威伺服器：拿到 A 紀錄",
+     "body": "權威名稱伺服器保管 example.com 的正式紀錄，回 www.example.com 的 A 紀錄（IPv4 位址）或 AAAA 紀錄（IPv6 位址），並附 TTL。",
+     "note": {
+      "label": "TTL",
+      "text": "這筆答案可以存多久，單位秒。到期前各層快取都可以直接用。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "os",
+       "root",
+       "tld"
+      ],
+      "on": [
+       "res",
+       "auth"
+      ],
+      "flow": {
+       "res>auth": "go"
+      },
+      "data": {
+       "auth": "A 紀錄",
+       "tld": "已問過"
+      }
+     }
+    },
+    {
+     "title": "答案一路回去，各層依 TTL 暫存",
+     "body": "解析器把位址回給作業系統，作業系統回給瀏覽器，每一層依 TTL 暫存。下一次再查同一個名稱，在第一格或第二格就停，不會再走到根。",
+     "note": {
+      "label": "面試一句話",
+      "text": "根與 TLD 給的是指引不是答案，遞迴解析器分別去問，快取讓多數查詢根本走不到這一層。"
+     },
+     "state": {
+      "done": [
+       "root",
+       "tld",
+       "auth",
+       "res",
+       "os",
+       "br"
+      ],
+      "flow": {
+       "os>res": "back"
+      },
+      "data": {
+       "res": "暫存",
+       "os": "暫存",
+       "br": "暫存",
+       "auth": "A 紀錄"
+      },
+      "tags": {
+       "right": "TTL 到期前都用快取"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
