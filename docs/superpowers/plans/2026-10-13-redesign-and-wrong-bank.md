@@ -1729,7 +1729,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 - [ ] **Step 1: 建置並起本機伺服器**
 
 ```bash
-cd /Users/twinb00597734/Workspace/notes-platform && python3 builder/build.py
+cd ~/Workspace/notes-platform && python3 builder/build.py
 cd dist && python3 -m http.server 8765 >/dev/null 2>&1 &
 sleep 1
 ```
@@ -1738,7 +1738,7 @@ sleep 1
 
 ```bash
 B="$HOME/.claude/skills/gstack/browse/dist/browse"
-OUT=/private/tmp/claude-503/-Users-twinb00597734-Workspace-notes-platform/378410cf-5700-4fcb-8932-5f5323864779/scratchpad
+OUT=<這個工作階段的 scratchpad 目錄>
 "$B" viewport 1280x900
 "$B" goto "http://localhost:8765/english/#/lesson/grammar-sentence"
 # 假進度：第 1、2 課（slug daily-english、media-english）全對，第 3 課（grammar-sentence）5/8，最後看第 3 課

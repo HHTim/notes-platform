@@ -148,7 +148,7 @@ https://hhtim.github.io/notes-platform/k8s/#/lesson/pod-node   直達某課
 
 | 期 | 事項 |
 |---|---|
-| 一 | HHTim 帳號開 repo、開啟 GitHub Pages（由 Actions 部署）；本機登入 HHTim 的 GitHub（此機現掛公司帳號 00597734） |
+| 一 | HHTim 帳號開 repo、開啟 GitHub Pages（由 Actions 部署）；本機另外設一組 HHTim 的 SSH 鑰匙與 commit 身分（這台電腦平常掛的是別的 GitHub 帳號） |
 | 二 | 個人 Google 帳號開 Firebase 專案（免費方案） |
 | 三 | 手機使用時在 claude.ai 連結 GitHub |
 

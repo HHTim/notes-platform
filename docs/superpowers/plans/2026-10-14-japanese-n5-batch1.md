@@ -586,7 +586,7 @@ git push
 - 規格 `docs/superpowers/specs/2026-10-14-japanese-grammar-design.md`。
 - 英文模組的 `content/english/03-grammar-sentence/lesson.html` 看整課結構（檔頭來源註解、`learn` 框、`section`／`era`／`h3.head`、`keys` 重點整理、`drill` 課中練習）。
 - 第 1 課上線後：`content/japanese/01-n5-noun-sentence/` 是日文課的範本，標記寫法與份量照它。
-- 記憶檔 `~/.claude/projects/-Users-twinb00597734-Workspace-notes-platform/memory/` 裡的 `no-meta-preamble.md`、`textbook-voice.md`、`bullets-not-long-paragraphs.md`、`rewrite-preserve-reservation.md`。
+- 記憶檔 `~/.claude/projects/<這個專案>/memory/` 裡的 `no-meta-preamble.md`、`textbook-voice.md`、`bullets-not-long-paragraphs.md`、`rewrite-preserve-reservation.md`。
 
 **標記寫法：**
 
