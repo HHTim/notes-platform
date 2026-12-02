@@ -96,6 +96,71 @@ class DrillChecker(HTMLParser):
                     self.errors.append('第 %d 行的練習題有 %d 個選項，要 2〜5 個' % (d['line'], d['opts']))
 
 
+SCENE_STATE_NODE_KEYS = ('on', 'done', 'off')
+SCENE_STATE_NODE_MAPS = ('status', 'counts', 'data')
+SCENE_STATE_LINK_MAPS = ('flow', 'drops')
+SCENE_PLACEHOLDER = re.compile(r'<div class="scene" data-scene="([a-z0-9-]+)"></div>')
+
+
+def scene_errors(scenes, html):
+    """課文逐步場景（規格 2026-12-02-step-scenes-design.md）：scenes.json 的每個場景要有 3〜20 步，
+    步驟裡提到的格子與線都要存在，講解只能放少量 HTML，課文裡要有同名的佔位元素。回傳錯誤訊息清單。"""
+    errs = []
+    ids = []
+    for sc in scenes:
+        sid = sc.get('id', '')
+        if not re.fullmatch(r'[a-z0-9-]+', sid or ''):
+            errs.append('場景 id 不合法：%r（只能小寫字母、數字、連字號）' % sid)
+        if sid in ids:
+            errs.append('場景 id 重複：%s' % sid)
+        ids.append(sid)
+        if not (sc.get('title') or '').strip():
+            errs.append('場景 %s 沒有 title' % sid)
+        nodes = [n.get('id') for n in sc.get('nodes', [])]
+        if len(set(nodes)) != len(nodes):
+            errs.append('場景 %s 的格子 id 重複' % sid)
+        links = set()
+        for ln in sc.get('links', []):
+            if len(ln) != 2 or ln[0] not in nodes or ln[1] not in nodes:
+                errs.append('場景 %s 的線 %r 兩端要是格子 id' % (sid, ln))
+            else:
+                links.add((ln[0], ln[1])); links.add((ln[1], ln[0]))
+        steps = sc.get('steps', [])
+        if not 3 <= len(steps) <= 20:
+            errs.append('場景 %s 有 %d 步，要 3 到 20 步' % (sid, len(steps)))
+        for i, st in enumerate(steps, 1):
+            if not (st.get('title') or '').strip() or not (st.get('body') or '').strip():
+                errs.append('場景 %s 第 %d 步缺 title 或 body' % (sid, i))
+            body = st.get('body') or ''
+            if '<script' in body.lower() or 'style=' in body.lower():
+                errs.append('場景 %s 第 %d 步的 body 不准含 script 或行內樣式' % (sid, i))
+            chk = TagBalanceChecker(); chk.feed(body); chk.close()
+            errs += ['場景 %s 第 %d 步的 body：%s' % (sid, i, e) for e in chk.errors]
+            state = st.get('state') or {}
+            for key in SCENE_STATE_NODE_KEYS:
+                for n in state.get(key, []):
+                    if n not in nodes:
+                        errs.append('場景 %s 第 %d 步的 %s 提到不存在的格子：%s' % (sid, i, key, n))
+            for key in SCENE_STATE_NODE_MAPS:
+                for n in (state.get(key) or {}):
+                    if n not in nodes:
+                        errs.append('場景 %s 第 %d 步的 %s 提到不存在的格子：%s' % (sid, i, key, n))
+            for key in SCENE_STATE_LINK_MAPS:
+                for k in (state.get(key) or {}):
+                    pair = tuple(k.split('>'))
+                    if len(pair) != 2 or pair not in links:
+                        errs.append('場景 %s 第 %d 步的 %s 提到不存在的線：%s' % (sid, i, key, k))
+    placeholders = SCENE_PLACEHOLDER.findall(html)
+    for sid in ids:
+        n = placeholders.count(sid)
+        if n != 1:
+            errs.append('缺佔位元素或重複：<div class="scene" data-scene="%s"></div> 出現 %d 次' % (sid, n))
+    for ph in placeholders:
+        if ph not in ids:
+            errs.append('佔位元素沒有資料：%s' % ph)
+    return errs
+
+
 def drill_errors(html):
     p = DrillChecker()
     p.feed(html)
@@ -306,6 +371,11 @@ def load_site(content_dir):
                 raise SystemExit('建置中止：%s/%s/lesson.html 的課中練習有問題\n  ' % (entry['id'], L['dir'])
                                  + '\n  '.join(errs))
             L['quiz'] = json.loads((ldir / 'quiz.json').read_text(encoding='utf-8'))['questions']
+            sc = ldir / 'scenes.json'   # 課文逐步場景（規格 2026-12-02-step-scenes-design.md）；沒有這個檔就沒有場景
+            L['scenes'] = json.loads(sc.read_text(encoding='utf-8'))['scenes'] if sc.exists() else []
+            errs = scene_errors(L['scenes'], L['html'])
+            if errs:
+                raise SystemExit('建置中止：%s/%s 的場景有問題\n  ' % (entry['id'], L['dir']) + '\n  '.join(errs))
             if mod.get('lang') == 'ja':
                 errs = ja_errors(L['html']) + ja_quiz_errors(L['quiz']) \
                     + ['module.json 這課的 desc：%s' % e for e in ja_desc_errors(L.get('desc', ''))]
@@ -429,9 +499,11 @@ def render_module_page(mod, mods, tpl, firebase=None, askai=None):
     quiz = {L['slug']: L['quiz'] for L in mod['lessons']}
     slugs = [L['slug'] for L in mod['lessons']]
     titles = {L['slug']: L['title'] for L in mod['lessons']}
-    data = ('var MODULE=%s;\nvar QUIZ=%s;\nvar SLUGS=%s;\nvar TITLES=%s;'
+    scenes = {L['slug']: L['scenes'] for L in mod['lessons'] if L.get('scenes')}
+    data = ('var MODULE=%s;\nvar QUIZ=%s;\nvar SLUGS=%s;\nvar TITLES=%s;\nvar SCENES=%s;'
             % (json.dumps(mod['id']), json.dumps(quiz, ensure_ascii=False),
-               json.dumps(slugs, ensure_ascii=False), json.dumps(titles, ensure_ascii=False)))
+               json.dumps(slugs, ensure_ascii=False), json.dumps(titles, ensure_ascii=False),
+               json.dumps(scenes, ensure_ascii=False)))
     data = data.replace('</', '<\\/')   # 防護：測驗文字若含 </ 之類的字，不會提前把嵌入的 <script> 截斷
     sync = sync_html(firebase, '../') + askai_html(mod, firebase, askai)
     arts = [overview_html(mod), wrong_html()] + [article_html(mod, i, L) for i, L in enumerate(mod['lessons'])]

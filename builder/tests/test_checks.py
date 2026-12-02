@@ -13,8 +13,9 @@ LESSON_OK = ('<!-- 來源：測試用 -->\n<div class="learn"><p class="lbl">讀
 QUIZ = {'questions': [{'q': '題目？', 'opts': ['對', '錯', '不知道'], 'exp': '因為。'}] * 5}
 
 
-def fake_site(lessons, mod_extra=None):
-    """在暫存目錄造一個只有一個模組的假 content/。lessons 是 [(dir, slug, html), ...]。"""
+def fake_site(lessons, mod_extra=None, scenes=None):
+    """在暫存目錄造一個只有一個模組的假 content/。lessons 是 [(dir, slug, html), ...]；
+    scenes 是 {dir: scenes.json 的內容}，有給的課才寫 scenes.json。"""
     tmp = Path(tempfile.mkdtemp())
     content = tmp / 'content'
     mdir = content / 'demo'
@@ -31,6 +32,8 @@ def fake_site(lessons, mod_extra=None):
         ldir.mkdir()
         (ldir / 'lesson.html').write_text(html, encoding='utf-8')
         (ldir / 'quiz.json').write_text(json.dumps(QUIZ, ensure_ascii=False), encoding='utf-8')
+        if scenes and d in scenes:
+            (ldir / 'scenes.json').write_text(json.dumps(scenes[d], ensure_ascii=False), encoding='utf-8')
     return content, tmp / 'dist'
 
 
@@ -365,3 +368,41 @@ class TestJapanese(unittest.TestCase):
         m['lessons'][0]['desc'] = '教 <span lang="ja">静かです</span> 的用法'
         mj.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
         builder.build(content_dir=content, out_dir=out)
+
+
+SCENE_OK = {'scenes': [{'id': 'flow', 'title': '流程', 'legend': '示意用',
+    'nodes': [{'id': 'a', 'label': '甲'}, {'id': 'b', 'label': '乙'}],
+    'links': [['a', 'b']],
+    'steps': [{'title': '第一步', 'body': '說明', 'state': {'on': ['a']}},
+              {'title': '第二步', 'body': '說明', 'state': {'done': ['a'], 'on': ['b'], 'flow': {'a>b': 'go'}}},
+              {'title': '第三步', 'body': '說明<b>強調</b>', 'state': {'done': ['a', 'b']}}]}]}
+LESSON_SCENE = LESSON_OK.replace('<p>內文', '<div class="scene" data-scene="flow"></div><p>內文')
+
+
+class TestSceneChecks(unittest.TestCase):
+    """scenes.json（課文逐步場景，規格 2026-12-02-step-scenes-design.md）：資料對不上課文就中止建置"""
+    def build(self, scene, html=LESSON_SCENE):
+        content, out = fake_site([('01-one', 'one', html)], scenes={'01-one': scene})
+        builder.build(content_dir=content, out_dir=out)
+        return (out / 'demo' / 'index.html').read_text(encoding='utf-8')
+
+    def test_ok_scene_embedded(self):
+        html = self.build(SCENE_OK)
+        self.assertIn('var SCENES=', html)
+        self.assertIn('"id": "flow"', html)
+
+    def test_errors(self):
+        import copy
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'] = bad['scenes'][0]['steps'][:2]
+        with self.assertRaisesRegex(SystemExit, '3 到 20 步'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['state']['on'] = ['zzz']
+        with self.assertRaisesRegex(SystemExit, 'zzz'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][1]['state']['flow'] = {'b>c': 'go'}
+        with self.assertRaisesRegex(SystemExit, 'b>c'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['body'] = '<script>1</script>'
+        with self.assertRaisesRegex(SystemExit, 'script'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['steps'][0]['body'] = '<b>沒關'
+        with self.assertRaisesRegex(SystemExit, '沒有關閉'): self.build(bad)
+        with self.assertRaisesRegex(SystemExit, '佔位'): self.build(SCENE_OK, html=LESSON_OK)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['id'] = 'other'
+        with self.assertRaisesRegex(SystemExit, 'flow'): self.build(bad)
