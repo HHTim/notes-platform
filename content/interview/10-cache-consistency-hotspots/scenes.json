@@ -1,0 +1,413 @@
+{
+ "scenes": [
+  {
+   "id": "order",
+   "title": "先刪快取還是先更新資料庫",
+   "legend": "匯率 31.5 → 31.7 是課文的例子；A 是寫入端、B 是讀取端。",
+   "nodes": [
+    {
+     "id": "a",
+     "label": "寫入端 A",
+     "row": 0
+    },
+    {
+     "id": "b",
+     "label": "讀取端 B",
+     "row": 0
+    },
+    {
+     "id": "cache",
+     "label": "快取 rate:USD",
+     "row": 1
+    },
+    {
+     "id": "db",
+     "label": "資料庫",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "a",
+     "cache"
+    ],
+    [
+     "a",
+     "db"
+    ],
+    [
+     "b",
+     "cache"
+    ],
+    [
+     "b",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "錯的順序：起點",
+     "body": "快取和資料庫都是 31.5。A 要把匯率改成 31.7，先看「先刪快取、再更新資料庫」會發生什麼。<a class=\"fixsrc\" href=\"https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "Cache-Aside",
+      "text": "讀取端的規則：先讀快取，未命中就查資料庫，查到再回填快取。"
+     },
+     "state": {
+      "data": {
+       "cache": "31.5",
+       "db": "31.5"
+      },
+      "tags": {
+       "right": "錯的順序"
+      }
+     }
+    },
+    {
+     "title": "A 刪快取",
+     "body": "A 先把快取裡的 rate:USD 刪掉，資料庫還是 31.5。",
+     "state": {
+      "on": [
+       "a"
+      ],
+      "flow": {
+       "a>cache": "go"
+      },
+      "data": {
+       "cache": "空",
+       "db": "31.5"
+      },
+      "tags": {
+       "right": "錯的順序"
+      }
+     }
+    },
+    {
+     "title": "B 未命中，去資料庫查到舊值",
+     "body": "A 還沒更新資料庫，B 這時來讀：快取是空的，所以去查資料庫，拿到的是舊的 31.5。",
+     "note": {
+      "label": "關鍵",
+      "text": "B 卡在 A 的兩步之間。這個空檔有多長，取決於 A 更新資料庫要多久。"
+     },
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "b"
+      ],
+      "flow": {
+       "b>cache": "mixed",
+       "b>db": "go"
+      },
+      "drops": {
+       "b>cache": "✗ 未命中"
+      },
+      "data": {
+       "cache": "空",
+       "db": "31.5"
+      },
+      "tags": {
+       "right": "錯的順序"
+      }
+     }
+    },
+    {
+     "title": "A 更新資料庫，B 回填舊值",
+     "body": "A 把資料庫改成 31.7。B 拿著剛查到的 31.5 回填進快取。從這一刻起，快取是舊的，而且會一直舊到 TTL 到期，因為沒有人會再刪它。",
+     "note": {
+      "label": "為什麼嚴重",
+      "text": "舊值不是短暫的，是留到 TTL 到期。TTL 設一小時，就錯一小時。"
+     },
+     "state": {
+      "done": [
+       "a",
+       "b"
+      ],
+      "flow": {
+       "a>db": "go",
+       "b>cache": "back"
+      },
+      "status": {
+       "cache": "bad"
+      },
+      "data": {
+       "cache": "31.5 舊",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "直到 TTL 到期",
+       "right": "錯的順序"
+      }
+     }
+    },
+    {
+     "title": "對的順序：起點",
+     "body": "同一個情境，改成「先更新資料庫、再刪快取」。",
+     "state": {
+      "data": {
+       "cache": "31.5",
+       "db": "31.5"
+      },
+      "tags": {
+       "right": "對的順序"
+      }
+     }
+    },
+    {
+     "title": "A 先更新資料庫",
+     "body": "資料庫變成 31.7，快取還是 31.5。",
+     "state": {
+      "on": [
+       "a"
+      ],
+      "flow": {
+       "a>db": "go"
+      },
+      "data": {
+       "cache": "31.5",
+       "db": "31.7"
+      },
+      "tags": {
+       "right": "對的順序"
+      }
+     }
+    },
+    {
+     "title": "B 這時讀到快取裡的舊值",
+     "body": "B 讀快取命中 31.5。這是對的順序唯一會讀到舊值的時刻，只在 A 的兩步之間。",
+     "note": {
+      "label": "跟錯的順序差在哪",
+      "text": "一樣會讀到舊值，但 B 不會回填，所以舊值不會被「續命」。"
+     },
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "b"
+      ],
+      "flow": {
+       "b>cache": "go"
+      },
+      "data": {
+       "cache": "31.5",
+       "db": "31.7"
+      },
+      "tags": {
+       "right": "對的順序"
+      }
+     }
+    },
+    {
+     "title": "A 刪快取，下一位讀到新值",
+     "body": "A 刪掉快取。下一位來讀：未命中、查資料庫拿到 31.7、回填。快取從此是新的。對的順序也只是縮短舊值存在的時間，Cache-Aside 本身不保證兩邊一致。<a class=\"fixsrc\" href=\"https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "收尾一句",
+      "text": "先更新資料庫、再刪快取，是「舊值只會短暫存在」跟「舊值可能留到 TTL 到期」的差別。"
+     },
+     "state": {
+      "done": [
+       "a",
+       "b"
+      ],
+      "flow": {
+       "a>cache": "go",
+       "b>db": "back"
+      },
+      "status": {
+       "cache": "ok"
+      },
+      "data": {
+       "cache": "31.7",
+       "db": "31.7"
+      },
+      "tags": {
+       "right": "對的順序"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "miss",
+   "title": "雪崩、穿透、擊穿",
+   "legend": "三種都是請求繞過快取打到資料庫，差在為什麼繞過。",
+   "nodes": [
+    {
+     "id": "users",
+     "label": "大量請求"
+    },
+    {
+     "id": "cache",
+     "label": "快取"
+    },
+    {
+     "id": "db",
+     "label": "資料庫"
+    }
+   ],
+   "links": [
+    [
+     "users",
+     "cache"
+    ],
+    [
+     "cache",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "正常：絕大多數請求在快取接住",
+     "body": "幾千個請求進來，快取命中的直接回，只有少數未命中的才去資料庫。資料庫很輕鬆。",
+     "state": {
+      "on": [
+       "cache"
+      ],
+      "flow": {
+       "users>cache": "go"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "幾個"
+      }
+     }
+    },
+    {
+     "title": "雪崩：整批 key 同一秒過期",
+     "body": "整批匯率同一秒到期，或 Redis 整台掛掉。所有請求同時未命中，全部打到資料庫，資料庫瞬間被壓垮。",
+     "note": {
+      "label": "怎麼發生",
+      "text": "預熱時用同一個 TTL 寫進去的 key，就會同一秒一起過期。"
+     },
+     "state": {
+      "status": {
+       "cache": "off",
+       "db": "bad"
+      },
+      "on": [
+       "db"
+      ],
+      "flow": {
+       "users>cache": "go",
+       "cache>db": "go"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "幾千"
+      },
+      "tags": {
+       "right": "雪崩"
+      }
+     }
+    },
+    {
+     "title": "防雪崩：TTL 加隨機秒數",
+     "body": "TTL ＝ 原本的秒數 ＋ 隨機值，key 就不會同一秒到期。Redis 本身做主從與哨兵，資料庫端再加限流與斷路器當最後一道。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/whitepapers/latest/database-caching-strategies-using-redis/cache-validity.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "實測",
+      "text": "<code>SET rate:usd 31.5 EX 348</code>（300 加隨機 48），<code>TTL</code> 回 348。"
+     },
+     "state": {
+      "status": {
+       "cache": "ok"
+      },
+      "done": [
+       "cache"
+      ],
+      "flow": {
+       "users>cache": "go"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "幾個"
+      },
+      "tags": {
+       "right": "防雪崩"
+      }
+     }
+    },
+    {
+     "title": "穿透：查根本不存在的資料",
+     "body": "有人拿不存在的帳號狂查。快取裡本來就沒有這筆，每次未命中、每次打資料庫，資料庫查了也是空手回來。",
+     "note": {
+      "label": "跟雪崩差在哪",
+      "text": "雪崩是「有資料但快取沒了」，穿透是「根本沒這筆資料」，所以回填也沒用。"
+     },
+     "state": {
+      "on": [
+       "db"
+      ],
+      "flow": {
+       "users>cache": "mixed",
+       "cache>db": "go"
+      },
+      "drops": {
+       "users>cache": "✗ 未命中"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "幾千"
+      },
+      "status": {
+       "db": "bad"
+      },
+      "tags": {
+       "right": "穿透"
+      }
+     }
+    },
+    {
+     "title": "防穿透：Bloom Filter 先擋",
+     "body": "Bloom Filter 能保證某個元素「不在」集合裡，確定不存在的帳號在快取前面就被擋下。查無此人的結果也用短 TTL 存進快取。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/data-types/probabilistic/bloom-filter/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "Bloom Filter 怎麼答",
+      "text": "對「不在」是保證，對「在」只是估計。建立時要給預期元素數與誤判率。"
+     },
+     "state": {
+      "on": [
+       "cache"
+      ],
+      "flow": {
+       "users>cache": "mixed"
+      },
+      "drops": {
+       "users>cache": "✗ 確定不存在"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "0"
+      },
+      "tags": {
+       "right": "防穿透"
+      }
+     }
+    },
+    {
+     "title": "擊穿：一把熱門 key 剛好過期",
+     "body": "熱門商品那把 key 到期的瞬間，幾千個請求同時未命中、同時去重建。解法是互斥重建：只讓一個請求查資料庫回填，其他的等一下重讀快取。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "程式就在下面",
+      "text": "Spring 的 <code>@Cacheable(sync = true)</code> 鎖住那筆快取項目；跨機器用 <code>SET 鍵 值 NX EX 秒數</code> 搶一把短鎖。"
+     },
+     "state": {
+      "on": [
+       "cache"
+      ],
+      "flow": {
+       "users>cache": "go",
+       "cache>db": "go"
+      },
+      "counts": {
+       "users": "幾千",
+       "db": "1"
+      },
+      "tags": {
+       "right": "擊穿：互斥重建"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

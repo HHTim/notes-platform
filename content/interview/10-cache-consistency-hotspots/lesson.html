@@ -45,18 +45,8 @@ void update(String pair, Rate r) {
     <h3 class="head">先刪快取還是先更新資料庫</h3>
     <p class="q">面試官：更新資料時，先刪快取還是先更新資料庫？</p>
     <p><strong>一句話定義：</strong>先更新資料庫、再刪快取。順序反過來，會有一小段時間某個用戶端在資料庫更新前就來讀，未命中之後把舊資料從資料庫撈回來放進快取，快取裡就留下舊資料。<a class="fixsrc" href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" target="_blank" rel="noopener">出處</a></p>
-    <pre><code>先刪快取、再更新資料庫（錯的順序）：
-  A：刪快取 rate:USD
-  B：讀快取未命中 → 查資料庫得到「舊匯率 31.5」
-  A：更新資料庫為 31.7
-  B：把 31.5 回填進快取          ← 快取是舊的，直到 TTL 到期
-
-先更新資料庫、再刪快取（對的順序）：
-  A：更新資料庫為 31.7
-  B：讀快取命中「31.5」          ← 只在 A 兩步之間短暫讀到舊值
-  A：刪快取
-  下一位：未命中 → 查到 31.7 → 回填</code></pre>
-    <p>這兩條時間線用兩個 Map 模擬、照順序交錯執行的程式與輸出，實跑見〈快取放哪裡、怎麼失效〉。對的順序也只是縮短讀到舊值的時間：Cache-Aside 模式本身不保證資料庫與快取一致。<a class="fixsrc" href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" target="_blank" rel="noopener">出處</a></p>
+    <div class="scene" data-scene="order"></div>
+    <p>這兩種順序用兩個 Map 模擬、照順序交錯執行的程式與輸出，實跑見〈快取放哪裡、怎麼失效〉。對的順序也只是縮短讀到舊值的時間：Cache-Aside 模式本身不保證資料庫與快取一致。<a class="fixsrc" href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" target="_blank" rel="noopener">出處</a></p>
     <p class="q">面試官：延遲雙刪解決什麼、沒解決什麼？</p>
     <p><strong>一句話定義：</strong>延遲雙刪（先刪快取、更新資料庫、隔幾百毫秒再刪一次快取）是業界慣用的補救。第二次刪是要清掉「第一次刪與更新資料庫之間被別人回填的舊值」；「幾百毫秒」是估一次讀取回填要多久，還要蓋過主從資料庫的複寫延遲。</p>
     <ul class="plainlist">
@@ -71,6 +61,7 @@ void update(String pair, Rate r) {
     <h3 class="head">雪崩、穿透、擊穿：都是「快取沒接住、資料庫被打到」</h3>
     <p class="q">面試官：快取雪崩、穿透、擊穿各是什麼、各怎麼防？</p>
     <p><strong>一句話定義：</strong>三個名字都是業界慣用語，共同點是「請求繞過快取直接打到資料庫」，差在為什麼繞過：一大批 key 同時失效叫雪崩；查根本不存在的資料叫穿透；一把熱門 key 剛好過期叫擊穿。</p>
+    <div class="scene" data-scene="miss"></div>
     <div class="tablewrap"><table>
       <thead><tr><th>故障</th><th>怎麼發生</th><th>怎麼防</th></tr></thead>
       <tbody>
