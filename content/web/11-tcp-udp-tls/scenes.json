@@ -1,0 +1,380 @@
+{
+ "scenes": [
+  {
+   "id": "handshake",
+   "title": "TCP 三向交握，以及為什麼不是兩次",
+   "legend": "序號照 RFC 9293 圖 6（100、300）與圖 8（舊 SYN 的 90）。格子裡是兩端的狀態。",
+   "nodes": [
+    {
+     "id": "c",
+     "label": "用戶端"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "c",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "起點：伺服器在 LISTEN",
+     "body": "伺服器開著連接埠等人連。兩端各自挑一個起始序號，開始傳資料前要互相告知、互相確認，這就是三向交握。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc9293#section-3.5\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "data": {
+       "c": "CLOSED",
+       "s": "LISTEN"
+      }
+     }
+    },
+    {
+     "title": "第 1 步 SYN：我要同步，序號 100",
+     "body": "用戶端送出只帶 SYN 旗標的區段，序號 100，進入 SYN-SENT。伺服器收到後進入 SYN-RECEIVED。",
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "SYN-SENT",
+       "s": "SYN-RECEIVED"
+      },
+      "tags": {
+       "right": "SYN seq=100"
+      }
+     }
+    },
+    {
+     "title": "第 2 步 SYN＋ACK：一次做兩件事",
+     "body": "伺服器回 ACK=101 確認用戶端的 100，同時 SYN 帶出自己的起始序號 300。照字面是四步，第 2、3 步合成一個訊息，所以叫三向。用戶端收到後進入 ESTABLISHED。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "ESTABLISHED",
+       "s": "SYN-RECEIVED"
+      },
+      "tags": {
+       "right": "SYN seq=300, ACK=101"
+      }
+     }
+    },
+    {
+     "title": "第 3 步 ACK：替伺服器的序號蓋章",
+     "body": "用戶端回 ACK=301，確認伺服器的 300。伺服器收到後也進入 ESTABLISHED，之後開始送資料。",
+     "note": {
+      "label": "為什麼要第 3 步",
+      "text": "少了它，伺服器的 300 沒有人確認，伺服器不知道用戶端拿到的是不是對的號碼。"
+     },
+     "state": {
+      "done": [
+       "s"
+      ],
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "ESTABLISHED",
+       "s": "ESTABLISHED"
+      },
+      "tags": {
+       "right": "ACK=301"
+      }
+     }
+    },
+    {
+     "title": "另一個理由：舊的 SYN 遲到了",
+     "body": "封包在網路裡可能繞路、卡住，過一陣子才到。用戶端這次送的 SYN 序號是 100，但先到伺服器的是上一輪遺留、序號 90 的舊 SYN。伺服器分不出這是舊的，照常回 SYN＋ACK、確認號 91。",
+     "state": {
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "status": {
+       "s": "bad"
+      },
+      "data": {
+       "c": "等 ACK=101",
+       "s": "回 ACK=91"
+      },
+      "tags": {
+       "right": "舊 SYN seq=90 先到"
+      }
+     }
+    },
+    {
+     "title": "用戶端對不上號，回 RST",
+     "body": "用戶端發現 91 不是自己要的 101，回一個 RST。伺服器收到 RST 就回到 LISTEN，剛才替舊連線保留的狀態清掉。",
+     "note": {
+      "label": "如果只有兩步",
+      "text": "伺服器在回 SYN＋ACK 的當下就得把舊的請求當成真的連線，替它保留記憶體，甚至開始送資料給一個根本沒在等的用戶端。"
+     },
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "RST",
+       "s": "回到 LISTEN"
+      },
+      "tags": {
+       "right": "ACK 不對 → RST"
+      }
+     }
+    },
+    {
+     "title": "正確的 SYN 抵達，交握照常",
+     "body": "序號 100 的 SYN 這時才到，伺服器回 SYN＋ACK、確認號 101，用戶端對得上號，回 ACK，兩端建立連線。三次＝雙方各一次 SYN、各一次 ACK，中間兩個合成一包。",
+     "note": {
+      "label": "面試一句話",
+      "text": "第三步的 ACK 替伺服器的序號蓋章，也讓用戶端有機會說「這不是我要的連線」。"
+     },
+     "state": {
+      "done": [
+       "c",
+       "s"
+      ],
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "ESTABLISHED",
+       "s": "ESTABLISHED"
+      },
+      "tags": {
+       "right": "seq=100 → 正常同步"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tls",
+   "title": "TLS 1.3 握手，一步一步",
+   "legend": "照 RFC 8446 第 2 節的完整握手。金鑰交換之後的訊息都是加密的。",
+   "nodes": [
+    {
+     "id": "c",
+     "label": "用戶端"
+    },
+    {
+     "id": "s",
+     "label": "伺服器"
+    }
+   ],
+   "links": [
+    [
+     "c",
+     "s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "TCP 已經連好，還沒講暗號",
+     "body": "三向交握完成後兩端可以傳資料，但還是明文。TLS 握手要做三件事：談好版本與加密套件、驗證伺服器身分、建立共用的秘密金鑰。<a class=\"fixsrc\" href=\"https://www.rfc-editor.org/rfc/rfc8446#section-2\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "data": {
+       "c": "明文",
+       "s": "明文"
+      }
+     }
+    },
+    {
+     "title": "ClientHello：隨機數、支援的版本與套件、key_share",
+     "body": "用戶端送 ClientHello，裡面有一個隨機數、支援的 TLS 版本與加密套件清單，還有預先算好的 key_share（Diffie-Hellman 的公開值）。",
+     "note": {
+      "label": "Diffie-Hellman 白話",
+      "text": "雙方各想一個秘密數字，各算出一個公開值丟給對方。拿自己的秘密配上對方的公開值，兩邊算出同一把鑰匙，偷看到兩個公開值的人算不出來。"
+     },
+     "state": {
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "送 key_share",
+       "s": "收到"
+      },
+      "tags": {
+       "right": "ClientHello"
+      }
+     }
+    },
+    {
+     "title": "ServerHello：挑定參數，回自己的 key_share",
+     "body": "伺服器挑定版本與套件，回 ServerHello 和自己的 key_share。到這裡兩邊都算得出同一把握手金鑰，接下來的訊息全部加密。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "握手金鑰 ✓",
+       "s": "握手金鑰 ✓"
+      },
+      "tags": {
+       "right": "ServerHello + key_share"
+      }
+     }
+    },
+    {
+     "title": "EncryptedExtensions：其他協商結果",
+     "body": "伺服器送 EncryptedExtensions，放其他協商結果，例如之後要講 HTTP/2 還是 HTTP/1.1，這個協商叫 ALPN（應用層協定協商）。從這一則起已經加密。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "已加密",
+       "s": "ALPN: h2"
+      },
+      "tags": {
+       "right": "EncryptedExtensions"
+      }
+     }
+    },
+    {
+     "title": "Certificate：送憑證鏈",
+     "body": "伺服器送自己的憑證，後面接一張張替前一張背書的中繼憑證。用戶端本來就有的根憑證可以不送。鏈怎麼驗，見下一段。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "收到憑證鏈",
+       "s": "Certificate"
+      },
+      "tags": {
+       "right": "Certificate"
+      }
+     }
+    },
+    {
+     "title": "CertificateVerify：證明私鑰在我手上",
+     "body": "伺服器用憑證裡公鑰對應的私鑰，對整段握手做簽章。用戶端用憑證裡的公鑰驗這個簽章，驗過就知道對方真的握有這張憑證的私鑰，不是拿別人的憑證來冒充。",
+     "state": {
+      "done": [
+       "c"
+      ],
+      "on": [
+       "s"
+      ],
+      "flow": {
+       "s>c": "go"
+      },
+      "data": {
+       "c": "驗簽章",
+       "s": "CertificateVerify"
+      },
+      "tags": {
+       "right": "CertificateVerify"
+      }
+     }
+    },
+    {
+     "title": "Finished：雙方各送一個",
+     "body": "伺服器送 Finished，是對整段握手的訊息驗證碼。用戶端驗完鏈與簽章也回 Finished。兩邊確認看到的握手內容一模一樣，沒有被中間人改過。",
+     "state": {
+      "done": [
+       "s"
+      ],
+      "on": [
+       "c"
+      ],
+      "flow": {
+       "c>s": "go"
+      },
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "data": {
+       "c": "Finished",
+       "s": "Finished ✓"
+      },
+      "tags": {
+       "right": "Finished"
+      }
+     }
+    },
+    {
+     "title": "一趟往返就能送應用資料",
+     "body": "TLS 1.3 的完整握手只要一次往返（1-RTT）就能開始送 HTTP 請求。TLS 1.2 要兩次，因為它多了用伺服器公鑰加密預主金鑰那一段。上面並排那張圖就是在比這件事。",
+     "note": {
+      "label": "面試一句話",
+      "text": "key_share 讓第一趟往返就換好金鑰，憑證與簽章證明對方是誰，Finished 證明握手沒被動過。"
+     },
+     "state": {
+      "done": [
+       "c",
+       "s"
+      ],
+      "status": {
+       "c": "ok",
+       "s": "ok"
+      },
+      "flow": {
+       "c>s": "go"
+      },
+      "data": {
+       "c": "GET / 加密",
+       "s": "1-RTT"
+      },
+      "tags": {
+       "right": "應用資料"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

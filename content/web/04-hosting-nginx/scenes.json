@@ -1,0 +1,185 @@
+{
+ "scenes": [
+  {
+   "id": "nginx",
+   "title": "Nginx 直接回檔案，還是轉送",
+   "legend": "照上面那份設定：root 是靜態檔目錄，/api/ 轉給 upstream application_backend。",
+   "nodes": [
+    {
+     "id": "br",
+     "label": "瀏覽器",
+     "row": 0
+    },
+    {
+     "id": "ng",
+     "label": "Nginx :8080",
+     "row": 0
+    },
+    {
+     "id": "files",
+     "label": "靜態檔目錄",
+     "row": 1
+    },
+    {
+     "id": "up",
+     "label": "application_backend",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "br",
+     "ng"
+    ],
+    [
+     "ng",
+     "files"
+    ],
+    [
+     "ng",
+     "up"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "GET /index.html：直接出貨",
+     "body": "請求進 <code>location /</code>，<code>try_files</code> 先找 <code>$uri</code>，也就是 root 底下的 index.html。檔案存在，Nginx 像倉庫出貨員，直接回檔案，不碰後端。",
+     "state": {
+      "on": [
+       "br",
+       "ng"
+      ],
+      "flow": {
+       "br>ng": "go"
+      },
+      "data": {
+       "ng": "location /",
+       "files": "index.html ✓"
+      }
+     }
+    },
+    {
+     "title": "GET /about：找不到檔案，回 index.html",
+     "body": "單頁應用程式的 /about 不是實體檔案。<code>try_files $uri $uri/ /index.html</code> 前兩個都沒有，就回最後的 index.html，讓前端路由自己處理網址。",
+     "note": {
+      "label": "副作用",
+      "text": "真的不存在的靜態資源（打錯名字的圖片）也會被回成 HTML，設定時要配合資源路徑與錯誤處理。"
+     },
+     "state": {
+      "done": [
+       "br"
+      ],
+      "on": [
+       "ng",
+       "files"
+      ],
+      "flow": {
+       "ng>files": "mixed"
+      },
+      "drops": {
+       "ng>files": "✗ /about 不存在"
+      },
+      "data": {
+       "ng": "try_files",
+       "files": "改回 index.html"
+      }
+     }
+    },
+    {
+     "title": "GET /api/users：轉給上游",
+     "body": "請求進 <code>location /api/</code>，<code>proxy_pass http://application_backend</code> 把它轉給後端，Nginx 像櫃台替訪客找到正確部門。回應再經 Nginx 回給瀏覽器。",
+     "state": {
+      "done": [
+       "br",
+       "files"
+      ],
+      "on": [
+       "ng",
+       "up"
+      ],
+      "flow": {
+       "ng>up": "go"
+      },
+      "data": {
+       "ng": "location /api/",
+       "up": "127.0.0.1:9000"
+      }
+     }
+    },
+    {
+     "title": "proxy_pass 裡的名字從哪來",
+     "body": "application_backend 要先用 <code>upstream</code> 區塊定義，它替一組後端取名字，裡面可以列多台、設權重。<a class=\"fixsrc\" href=\"https://nginx.org/en/docs/http/ngx_http_upstream_module.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "沒定義會怎樣",
+      "text": "Nginx 把它當一般主機名稱，載入設定時就去查 DNS。查不到，整份設定載入失敗：host not found in upstream。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "ng",
+       "files"
+      ],
+      "on": [
+       "up"
+      ],
+      "data": {
+       "up": "upstream 區塊"
+      }
+     }
+    },
+    {
+     "title": "名字寫死：啟動時只解析一次",
+     "body": "<code>proxy_pass</code> 寫死主機名稱，Nginx 在啟動或重載時解析一次，之後不會照 DNS 的 TTL 重新解析。解析失敗，啟動或重載就失敗。<a class=\"fixsrc\" href=\"https://nginx.org/en/docs/http/ngx_http_core_module.html#resolver\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "課文的真實案例",
+      "text": "一個只有另一環境才解析得到的名稱寫死在設定裡，容器啟動時整個站都起不來。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "files"
+      ],
+      "on": [
+       "ng"
+      ],
+      "status": {
+       "up": "bad"
+      },
+      "data": {
+       "ng": "啟動時解析",
+       "up": "查不到 → 整份失敗"
+      }
+     }
+    },
+    {
+     "title": "名字放變數：收到請求才解析",
+     "body": "<code>proxy_pass</code> 含變數時改在處理請求時解析，這時必須用 <code>resolver</code> 指定 DNS 伺服器，並會依 TTL 更新。啟動不再被別的環境的名稱卡住，環境邊界也更清楚。",
+     "note": {
+      "label": "接著看",
+      "text": "rewrite 之後要轉送哪條路徑，是下一段的坑。"
+     },
+     "state": {
+      "done": [
+       "br",
+       "files"
+      ],
+      "on": [
+       "ng",
+       "up"
+      ],
+      "flow": {
+       "ng>up": "go"
+      },
+      "status": {
+       "up": "ok"
+      },
+      "data": {
+       "ng": "resolver + 變數",
+       "up": "依 TTL 更新"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
