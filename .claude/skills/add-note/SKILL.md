@@ -97,6 +97,8 @@ description: 把一篇筆記收錄進筆記平台。輸入是一個網址、一�
   - 可用的內容類別（樣式都在模板裡）：`formula`（金句條）、`muted`（補充小字）、`q`（提問框）、
     `plainlist`、`ledger`＋`box`（對照卡）、`terms`＋`term`（名詞卡）、`tablewrap`＋表格、
     `card`／`badge`／`pit`／`pits`／`grid2`（Redis 課用過的元件）。
+  - 講「東西隨步驟改變」的段落（請求經過幾層、資料在幾台機器間走）可以放逐步場景：資料寫在該課的 `scenes.json`、
+    課文放 `<div class="scene" data-scene="ID"></div>` 佔位，格式與寫法見規格 `docs/superpowers/specs/2026-12-02-step-scenes-design.md`。
 - `quiz.json`：`{"questions": [{"q": "…", "opts": ["正確答案", "誘答", "誘答", "誘答"], "exp": "…"}]}`
   - **6〜10 題（預設 8；內容密的到 10、薄的最少 6），`opts[0]` 一定是正確答案**（前端會亂序）
   - 題目風格照既有課：考理解不考背誦、誘答項要合理、`exp` 一句話點出為什麼
