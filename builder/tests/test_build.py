@@ -353,6 +353,17 @@ class TestDeployWorkflow(unittest.TestCase):
         self.assertIn('cancel-in-progress: false', self.yml)
 
 
+class TestSceneStyle(unittest.TestCase):
+    """課文逐步場景的樣式（規格 2026-12-02-step-scenes-design.md）：該有的狀態都有，顏色只用變數"""
+    def test_styles_exist(self):
+        css = (ROOT / 'builder' / 'templates' / 'style.css').read_text(encoding='utf-8')
+        for sel in ('.scene', '.scene .sc-box.on rect', '.scene .sc-box.done rect', '.scene .sc-box.bad rect',
+                    '.scene .sc-link.on', '.scene .sc-pkt.die', '.scene .sc-dot.on', '.scene .sc-txt', '.scene .sc-note'):
+            self.assertIn(sel + '{', css, sel)
+        block = re.search(r'\.scene\{.*?\n\n', css, re.S).group(0)
+        self.assertNotRegex(block, r'#[0-9A-Fa-f]{3,8}\b', '場景樣式不寫死色號')
+
+
 class TestAskAiStyle(unittest.TestCase):
     def setUp(self):
         self.css = (ROOT / 'builder' / 'templates' / 'style.css').read_text(encoding='utf-8')
