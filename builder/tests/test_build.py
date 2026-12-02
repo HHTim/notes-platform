@@ -163,6 +163,16 @@ class TestBuild(unittest.TestCase):
         self.assertIn('.opt.wrongpick,.dopts li.wrongpick{background:var(--no-soft);border-color:var(--no)}', css)
         self.assertIn('.opt.wrongpick .l,.dopts li.wrongpick .l{background:var(--no);color:var(--on-ink)}', css)
 
+    def test_paper_cards_and_mono_labels(self):
+        """紙感：卡片有極淡影子、頂欄改細線、編號與標籤用等寬字"""
+        css = (self.out / 'style.css').read_text(encoding='utf-8')
+        self.assertGreaterEqual(css.count('box-shadow:var(--shadow-card)'), 8)
+        self.assertIn('border-bottom:1px solid var(--line)', re.search(r'\.topbar\{[^}]*\}', css).group(0))
+        for sel in (r'\.crumb', r'\.era', r'\.sideprog', r'\.learn \.lbl,\.keys \.lbl', r'\.pager a \.dir'):
+            rule = re.search(sel + r'\{[^}]*\}', css)
+            self.assertIsNotNone(rule, sel)
+            self.assertIn('var(--mono)', rule.group(0), sel)
+
     def test_figures_hardcoded_old_colors_are_remapped(self):
         """課文示意圖裡寫死的舊配色（白底、古銅、灰藍、舊墨色），樣式要逐一改成新色系的變數"""
         css = (self.out / 'style.css').read_text(encoding='utf-8')
