@@ -25,17 +25,7 @@
     <h3 class="head">越前面擋越便宜</h3>
     <p class="q">面試官：每秒 9 萬個請求，總不能都打到資料庫吧？</p>
     <p><strong>一句話定義：</strong>把請求當成漏斗，每一層只放行下一層扛得住的量。原則是拒絕一個請求的成本要比它省下的工作低，所以越早拒絕越好。<a class="fixsrc" href="https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling" target="_blank" rel="noopener">出處</a></p>
-    <pre><code>瀏覽器／App    按一次就變灰、開搶前不給按、驗證碼
-   ↓ 擋掉「一個人狂點」
-CDN／靜態化     活動頁、商品圖、倒數全是靜態檔
-   ↓ 擋掉「看頁面」的流量
-Gateway 限流    按使用者、活動、IP 限速，超額回 429
-   ↓ 擋掉「超過容量」的流量
-應用層          參數與活動時間檢查、黑名單、限購一人一份
-   ↓ 擋掉「不合法」的請求
-Redis 預扣庫存  一支 Lua 腳本扣庫存，扣不到就結束
-   ↓ 擋掉「沒庫存」的請求
-訊息佇列 → 資料庫   只剩搶到的一萬筆慢慢寫</code></pre>
+    <div class="scene" data-scene="funnel"></div>
     <p class="muted">多層快取與 Bloom Filter 見〈系統設計：短網址的高併發〉，令牌桶、漏桶、滑動視窗的白話定義也在那課。</p>
     <p class="q">面試官：固定視窗、滑動視窗、漏桶、令牌桶各適合什麼？</p>
     <p><strong>一句話定義：</strong>四種都是「一段時間內最多放行幾個」，差在怎麼算時間、爆量放不放。限流也叫 throttling（節流）。<a class="fixsrc" href="https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling" target="_blank" rel="noopener">出處</a></p>
@@ -97,6 +87,7 @@ return 1               -- 放行</code></pre>
     <p class="q">面試官：庫存放哪裡？Redis 預扣怎麼保證不超賣？</p>
     <p><strong>一句話定義：</strong>活動前把庫存數預熱進 Redis，開搶時用一支 Lua 腳本做「查、判斷、扣一、記名單」；腳本原子執行，兩個人不可能同時看到「還剩 1」然後各扣一次。</p>
     <p><strong>為什麼不能拆成 GET 再 DECR：</strong>GET 回來剩 1，兩個請求都看到 1、都去 DECR，庫存變 -1。DECR 本身是原子的（INCR、DECR 都是 Redis 的原子遞增／遞減操作）<a class="fixsrc" href="https://redis.io/docs/latest/commands/incr/" target="_blank" rel="noopener">出處</a>，但「先判斷再扣」是兩個指令，中間可以被插隊。</p>
+    <div class="scene" data-scene="atomic"></div>
     <pre><code>-- KEYS[1] 庫存鍵，KEYS[2] 已搶到名單，ARGV[1] 使用者 ID
 if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then
   return -2            -- 這個人已經搶過

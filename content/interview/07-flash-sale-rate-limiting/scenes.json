@@ -1,0 +1,461 @@
+{
+ "scenes": [
+  {
+   "id": "funnel",
+   "title": "分層擋流量",
+   "legend": "數字是每秒請求數；九萬與一萬份來自課文，中間各層放行多少是示意用。",
+   "nodes": [
+    {
+     "id": "user",
+     "label": "使用者"
+    },
+    {
+     "id": "app",
+     "label": "App／瀏覽器"
+    },
+    {
+     "id": "cdn",
+     "label": "CDN 靜態化"
+    },
+    {
+     "id": "gw",
+     "label": "閘道限流"
+    },
+    {
+     "id": "svc",
+     "label": "應用層"
+    },
+    {
+     "id": "redis",
+     "label": "Redis 預扣"
+    },
+    {
+     "id": "db",
+     "label": "佇列→資料庫"
+    }
+   ],
+   "links": [
+    [
+     "user",
+     "app"
+    ],
+    [
+     "app",
+     "cdn"
+    ],
+    [
+     "cdn",
+     "gw"
+    ],
+    [
+     "gw",
+     "svc"
+    ],
+    [
+     "svc",
+     "redis"
+    ],
+    [
+     "redis",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "開搶：一秒湧進九萬個請求",
+     "body": "一百萬人參加、九成在開搶後前十秒按下，峰值是每秒九萬個請求。庫存只有一萬份，所以九萬個裡面至少八萬個注定失敗。問題變成：讓它們在哪裡失敗最便宜？",
+     "note": {
+      "label": "答題開場",
+      "text": "先講數字再畫圖。「請求數遠大於庫存數」這句話是整題的核心矛盾，後面每一層都是在回答它。"
+     },
+     "state": {
+      "on": [
+       "user"
+      ],
+      "done": [],
+      "counts": {
+       "user": "9 萬"
+      },
+      "tags": {
+       "right": "庫存 10,000 份"
+      }
+     }
+    },
+    {
+     "title": "第一層：按一次就變灰",
+     "body": "按鈕按下去就變灰、開搶前不給按、必要時加驗證碼。擋掉的是「一個人狂點」，成本是零，因為請求根本沒出門。",
+     "note": {
+      "label": "擋掉的是誰",
+      "text": "同一個人連按十次的那九次。這一層擋不了機器人，機器人留給後面的風控。"
+     },
+     "state": {
+      "on": [
+       "app"
+      ],
+      "done": [
+       "user"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬"
+      },
+      "tags": {
+       "right": "庫存 10,000 份"
+      },
+      "flow": {
+       "user>app": "mixed"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬"
+      }
+     }
+    },
+    {
+     "title": "第二層：活動頁全是靜態檔",
+     "body": "活動頁、商品圖、倒數計時全部放 CDN。看頁面的流量根本不碰後端，後端只收「我要搶」這一種請求。",
+     "note": {
+      "label": "面試官會追問",
+      "text": "靜態化之後庫存數字怎麼顯示？答：輪詢一個快取裡的數字，或乾脆不顯示精確值。"
+     },
+     "state": {
+      "on": [
+       "cdn"
+      ],
+      "done": [
+       "user",
+       "app"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬",
+       "cdn": "4 萬"
+      },
+      "tags": {
+       "right": "庫存 10,000 份"
+      },
+      "flow": {
+       "app>cdn": "mixed"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬",
+       "app>cdn": "✗ 擋掉 2 萬"
+      }
+     }
+    },
+    {
+     "title": "第三層：閘道限流，超額回 429",
+     "body": "閘道按使用者、活動、IP 限速，用令牌桶吸收開搶那一下的尖峰，超過容量直接回 HTTP 429。這一層放行多少，由下游壓測出來的數字決定，不是拍腦袋。<a class=\"fixsrc\" href=\"https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "參數要會講",
+      "text": "Spring Cloud Gateway：<code>replenishRate</code> 是每秒補幾個代幣，<code>burstCapacity</code> 是桶最多裝幾個。底下的表有四種限流演算法的差別。"
+     },
+     "state": {
+      "on": [
+       "gw"
+      ],
+      "done": [
+       "user",
+       "app",
+       "cdn"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬",
+       "cdn": "4 萬",
+       "gw": "1.5 萬"
+      },
+      "tags": {
+       "right": "庫存 10,000 份"
+      },
+      "flow": {
+       "cdn>gw": "mixed"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬",
+       "app>cdn": "✗ 擋掉 2 萬",
+       "cdn>gw": "✗ 擋掉 2.5 萬"
+      }
+     }
+    },
+    {
+     "title": "第四層：應用層檢查",
+     "body": "參數對不對、活動開始了沒、黑名單、一人限購一份。這些檢查只查記憶體或本機快取，不碰資料庫。",
+     "note": {
+      "label": "為什麼放這裡",
+      "text": "越前面擋越便宜，但「一人一份」要知道是誰，所以得等到登入身分解開之後才能擋。"
+     },
+     "state": {
+      "on": [
+       "svc"
+      ],
+      "done": [
+       "user",
+       "app",
+       "cdn",
+       "gw"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬",
+       "cdn": "4 萬",
+       "gw": "1.5 萬",
+       "svc": "1.2 萬"
+      },
+      "tags": {
+       "right": "庫存 10,000 份"
+      },
+      "flow": {
+       "gw>svc": "mixed"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬",
+       "app>cdn": "✗ 擋掉 2 萬",
+       "cdn>gw": "✗ 擋掉 2.5 萬",
+       "gw>svc": "✗ 擋掉 3,000"
+      }
+     }
+    },
+    {
+     "title": "第五層：Redis 一支 Lua 腳本扣庫存",
+     "body": "一萬兩千個請求搶一萬份，扣庫存必須是原子操作：腳本裡「查、判斷、扣一、記名單」一次做完，扣到零之後的請求全部在這裡結束。這一步保證不超賣，下一段會逐步畫它。",
+     "note": {
+      "label": "追問",
+      "text": "Redis 掛了怎麼辦？答：先擋流量再談庫存。庫存可以從資料庫重建，資料庫被打掛就什麼都沒了。"
+     },
+     "state": {
+      "on": [
+       "redis"
+      ],
+      "done": [
+       "user",
+       "app",
+       "cdn",
+       "gw",
+       "svc"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬",
+       "cdn": "4 萬",
+       "gw": "1.5 萬",
+       "svc": "1.2 萬",
+       "redis": "1 萬"
+      },
+      "tags": {
+       "right": "庫存 0 份"
+      },
+      "flow": {
+       "svc>redis": "mixed"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬",
+       "app>cdn": "✗ 擋掉 2 萬",
+       "cdn>gw": "✗ 擋掉 2.5 萬",
+       "gw>svc": "✗ 擋掉 3,000",
+       "svc>redis": "✗ 擋掉 2,000"
+      }
+     }
+    },
+    {
+     "title": "第六層：只剩一萬筆慢慢寫",
+     "body": "搶到的一萬筆進訊息佇列，資料庫用自己的速度寫。使用者先拿到「排隊中」，幾秒後再拿到結果。資料庫從頭到尾只看到一萬筆寫入，不是九萬。",
+     "note": {
+      "label": "收尾一句",
+      "text": "「每一層只放行下一層扛得住的量」。講完這句再回頭講四種限流演算法。"
+     },
+     "state": {
+      "on": [
+       "db"
+      ],
+      "done": [
+       "user",
+       "app",
+       "cdn",
+       "gw",
+       "svc",
+       "redis"
+      ],
+      "counts": {
+       "user": "9 萬",
+       "app": "6 萬",
+       "cdn": "4 萬",
+       "gw": "1.5 萬",
+       "svc": "1.2 萬",
+       "redis": "1 萬",
+       "db": "1 萬"
+      },
+      "tags": {
+       "right": "庫存 0 份"
+      },
+      "flow": {
+       "redis>db": "go"
+      },
+      "drops": {
+       "user>app": "✗ 擋掉 3 萬",
+       "app>cdn": "✗ 擋掉 2 萬",
+       "cdn>gw": "✗ 擋掉 2.5 萬",
+       "gw>svc": "✗ 擋掉 3,000",
+       "svc>redis": "✗ 擋掉 2,000"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "atomic",
+   "title": "Redis 扣庫存：原子與非原子",
+   "nodes": [
+    {
+     "id": "r1",
+     "label": "請求甲",
+     "row": 0
+    },
+    {
+     "id": "r2",
+     "label": "請求乙",
+     "row": 0
+    },
+    {
+     "id": "redis",
+     "label": "Redis 庫存",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "r1",
+     "redis"
+    ],
+    [
+     "r2",
+     "redis"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "庫存只剩一份",
+     "body": "甲、乙兩個請求同時到。先看「拆成兩個指令」的做法：先 GET 看剩多少，判斷大於零，再 DECR 扣一。",
+     "note": {
+      "label": "場景",
+      "text": "兩個人同一毫秒按下，中間的順序由 Redis 收到的先後決定。"
+     },
+     "state": {
+      "data": {
+       "redis": "剩 1"
+      }
+     }
+    },
+    {
+     "title": "甲 GET：看到剩 1",
+     "body": "甲先問，Redis 回答剩 1。甲判斷大於零，準備扣。",
+     "note": {
+      "label": "注意",
+      "text": "「問」和「扣」是兩個指令，中間可以被插隊。"
+     },
+     "state": {
+      "on": [
+       "r1"
+      ],
+      "flow": {
+       "r1>redis": "go"
+      },
+      "data": {
+       "redis": "剩 1"
+      }
+     }
+    },
+    {
+     "title": "乙 GET：也看到剩 1",
+     "body": "甲還沒扣，乙就問了，Redis 一樣回答剩 1。乙也判斷大於零，也準備扣。",
+     "note": {
+      "label": "問題在這",
+      "text": "兩個人都看到「還剩 1」，兩個人都覺得自己搶得到。"
+     },
+     "state": {
+      "done": [
+       "r1"
+      ],
+      "on": [
+       "r2"
+      ],
+      "flow": {
+       "r2>redis": "go"
+      },
+      "data": {
+       "redis": "剩 1"
+      }
+     }
+    },
+    {
+     "title": "兩個都 DECR：庫存變 −1",
+     "body": "DECR 本身是原子的，所以兩次都成功，各扣一份。一萬份的活動發出一萬零一份，紅包是真金白銀。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/commands/incr/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "一句話",
+      "text": "單一指令原子，不代表「先判斷再扣」這兩個指令合起來原子。"
+     },
+     "state": {
+      "done": [
+       "r1",
+       "r2"
+      ],
+      "flow": {
+       "r1>redis": "go",
+       "r2>redis": "go"
+      },
+      "status": {
+       "redis": "bad"
+      },
+      "data": {
+       "redis": "−1 超賣"
+      }
+     }
+    },
+    {
+     "title": "改成一支 Lua 腳本",
+     "body": "「查、判斷、扣一、記名單」寫在同一支腳本裡，Redis 執行腳本時不會插進別的指令，四件事一起做完才輪到下一個請求。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/programmability/eval-intro/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "腳本就在下面",
+      "text": "底下那段 Lua 就是這支腳本，回 1 是搶到、0 是賣完、−2 是搶過。"
+     },
+     "state": {
+      "status": {
+       "redis": "ok"
+      },
+      "data": {
+       "redis": "剩 1"
+      }
+     }
+    },
+    {
+     "title": "甲扣到 0，乙被擋在腳本裡",
+     "body": "甲的腳本先跑：查到 1、扣成 0、記名單。乙的腳本接著跑：查到 0，直接回「賣完」。沒有任何瞬間兩個人同時看到剩 1。",
+     "note": {
+      "label": "實跑結果",
+      "text": "課文下方有 Redis 8.10 的實跑：庫存 100、一千個使用者一口氣送進去，最後庫存剛好 0、名單剛好 100 人。"
+     },
+     "state": {
+      "done": [
+       "r1"
+      ],
+      "on": [
+       "r2"
+      ],
+      "flow": {
+       "r1>redis": "go",
+       "r2>redis": "mixed"
+      },
+      "drops": {
+       "r2>redis": "✗ 賣完"
+      },
+      "status": {
+       "redis": "ok"
+      },
+      "data": {
+       "redis": "0"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
