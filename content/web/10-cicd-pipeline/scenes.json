@@ -97,7 +97,7 @@
     },
     {
      "title": "測試失敗，後面全部不跑",
-     "body": "第二格跑單元與整合測試，有一個失敗就停。後面的格子都不會跑，這個版本不會打成映像檔，也不會上任何環境。",
+     "body": "第二格跑單元與整合測試（<code>mvn -B verify</code>），有一個失敗就停。後面的格子都不會跑，這個版本不會打成映像檔，也不會上任何環境。",
      "state": {
       "on": [
        "test"
@@ -187,7 +187,7 @@
     },
     {
      "title": "安全掃描",
-     "body": "找出有已知弱點的相依套件、不小心寫進程式的密碼。這一格沒過，有問題的版本就進不了 registry，後面的人拿不到。",
+     "body": "找出有已知弱點的相依套件、不小心寫進程式的密碼。這一格沒過，有問題的版本就進不了 registry，後面的人拿不到。前段到這裡是持續整合（CI），下一格開始是持續交付（CD）。",
      "state": {
       "on": [
        "scan"
@@ -217,7 +217,7 @@
     },
     {
      "title": "打映像檔",
-     "body": "<code>docker build</code> 把 jar 和執行環境包成容器映像檔，標籤用 commit 編號 <code>7d41e08</code>，查得回是哪一版程式。前段到這裡是持續整合（CI）。",
+     "body": "<code>docker build</code> 把 jar 和執行環境包成容器映像檔，標籤用 commit 編號 <code>7d41e08</code>，查得回是哪一版程式。",
      "state": {
       "on": [
        "img"
@@ -431,7 +431,7 @@
       },
       "data": {
        "reg": ":7d41e08",
-       "k8s": ":3f9c2a1"
+       "k8s": ":5b8e1d0"
       },
       "tags": {
        "left": "推（push）"
@@ -531,7 +531,7 @@
        "ci": "沒有叢集憑證",
        "reg": ":7d41e08",
        "cfg": "image :7d41e08",
-       "k8s": ":3f9c2a1"
+       "k8s": ":5b8e1d0"
       },
       "tags": {
        "left": "拉（GitOps）"
@@ -540,7 +540,7 @@
     },
     {
      "title": "Argo CD 比對：不一致",
-     "body": "叢集裡的 Argo CD 持續拿 Git 裡的目標狀態跟正在跑的應用比對。Git 寫 :7d41e08、叢集跑 :3f9c2a1，不一致就標成 OutOfSync。",
+     "body": "叢集裡的 Argo CD 持續拿 Git 裡的目標狀態跟正在跑的應用比對。Git 寫 :7d41e08、叢集跑 :5b8e1d0，不一致就標成 OutOfSync。",
      "state": {
       "on": [
        "argo",
@@ -557,7 +557,7 @@
        "reg": ":7d41e08",
        "cfg": "image :7d41e08",
        "argo": "OutOfSync",
-       "k8s": ":3f9c2a1"
+       "k8s": ":5b8e1d0"
       },
       "tags": {
        "left": "拉（GitOps）"
@@ -566,7 +566,7 @@
     },
     {
      "title": "同步：從叢集裡面改",
-     "body": "Argo CD 在叢集裡把應用改成 Git 寫的樣子，節點再去 registry 拉 :7d41e08。改叢集的權限一直留在叢集裡。",
+     "body": "開了自動同步，Argo CD 會自己動手（沒開就等人按同步）：在叢集裡把應用改成 Git 寫的樣子。改叢集的權限一直留在叢集裡。",
      "state": {
       "on": [
        "argo",
@@ -576,7 +576,36 @@
        "cfg"
       ],
       "flow": {
-       "argo>k8s": "go",
+       "argo>k8s": "go"
+      },
+      "status": {
+       "argo": "ok"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "image :7d41e08",
+       "argo": "Synced",
+       "k8s": "改成 :7d41e08"
+      },
+      "tags": {
+       "left": "拉（GitOps）"
+      }
+     }
+    },
+    {
+     "title": "節點拉新映像檔",
+     "body": "節點照新標籤去 registry 拉 :7d41e08，換上新版，跟推的第三步一樣。",
+     "state": {
+      "on": [
+       "reg",
+       "k8s"
+      ],
+      "done": [
+       "cfg",
+       "argo"
+      ],
+      "flow": {
        "reg>k8s": "go"
       },
       "status": {
@@ -652,7 +681,7 @@
      },
      "note": {
       "label": "自動改回要另外開",
-      "text": "開了自動同步，Git 一變就會同步；但直接改叢集造成的差異，預設不會觸發自動同步，要再開自我修復（self-heal）才會自動改回。<a class=\"fixsrc\" href=\"https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+      "text": "開了自動同步，Argo CD 發現 Git 有變（預設每三分鐘檢查一次，或設定讓 Git 主動通知）就會同步；但直接改叢集造成的差異，預設不會觸發自動同步，要再開自我修復（self-heal）才會自動改回。<a class=\"fixsrc\" href=\"https://argo-cd.readthedocs.io/en/stable/operator-manual/webhook/\" target=\"_blank\" rel=\"noopener\">出處</a> <a class=\"fixsrc\" href=\"https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/\" target=\"_blank\" rel=\"noopener\">出處</a>"
      }
     }
    ]
