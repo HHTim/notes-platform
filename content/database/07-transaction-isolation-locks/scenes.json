@@ -1,0 +1,598 @@
+{
+ "scenes": [
+  {
+   "id": "mvcc",
+   "title": "讀的時候拿到哪一個版本",
+   "legend": "前八步照髒讀那段腳本，後四步照不可重複讀那段；讀到的數字都是實跑結果。",
+   "nodes": [
+    {
+     "id": "a",
+     "label": "連線 A",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "row",
+     "label": "資料列",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "b",
+     "label": "連線 B",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "undo",
+     "label": "undo log",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "a",
+     "row"
+    ],
+    [
+     "b",
+     "row"
+    ],
+    [
+     "row",
+     "undo"
+    ],
+    [
+     "undo",
+     "a"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "起點：帳戶 1 餘額 10000",
+     "body": "髒讀那段腳本跑兩遍：A 一遍用 READ UNCOMMITTED、一遍用 READ COMMITTED。B 從頭到尾都沒有提交。",
+     "state": {
+      "on": [
+       "row"
+      ],
+      "data": {
+       "row": "10000"
+      },
+      "tags": {
+       "left": "髒讀那段腳本"
+      }
+     }
+    },
+    {
+     "title": "第 0 秒：A 讀到 10000",
+     "body": "B 還沒動，資料列上的 10000 是早就提交過的版本，兩種層級都直接讀到。",
+     "state": {
+      "on": [
+       "a",
+       "row"
+      ],
+      "flow": {
+       "a>row": "back"
+      },
+      "data": {
+       "row": "10000",
+       "a": "讀到 10000"
+      },
+      "tags": {
+       "left": "髒讀那段腳本"
+      }
+     }
+    },
+    {
+     "title": "第 1 秒：B 扣 3000，還沒提交",
+     "body": "新值 7000 寫進資料列，<code>DB_TRX_ID</code> 換成 B 的交易編號；舊值 10000 寫進 undo log，<code>DB_ROLL_PTR</code> 指過去。",
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "b",
+       "row"
+      ],
+      "flow": {
+       "b>row": "go"
+      },
+      "data": {
+       "row": "7000 未提交",
+       "undo": "10000"
+      },
+      "tags": {
+       "left": "髒讀那段腳本"
+      }
+     }
+    },
+    {
+     "title": "第 2 秒，READ UNCOMMITTED：讀到 7000",
+     "body": "READ UNCOMMITTED 的讀不是一致性讀，B 還沒提交的 7000 也讀得到，這就是髒讀。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "b"
+      ],
+      "on": [
+       "a",
+       "row"
+      ],
+      "status": {
+       "a": "bad"
+      },
+      "flow": {
+       "a>row": "back"
+      },
+      "data": {
+       "row": "7000 未提交",
+       "undo": "10000",
+       "a": "讀到 7000"
+      },
+      "tags": {
+       "left": "READ UNCOMMITTED"
+      }
+     }
+    },
+    {
+     "title": "第 2 秒，READ COMMITTED：這個版本看不到",
+     "body": "同一秒換成 READ COMMITTED：A 這次讀取建一份新快照。資料列上這個版本是 B 寫的，B 還沒提交，不在快照裡，於是沿著 <code>DB_ROLL_PTR</code> 到 undo log 找改之前的版本。",
+     "state": {
+      "done": [
+       "b"
+      ],
+      "on": [
+       "row",
+       "undo"
+      ],
+      "flow": {
+       "row>undo": "go"
+      },
+      "data": {
+       "row": "7000 未提交",
+       "undo": "10000"
+      },
+      "tags": {
+       "left": "READ COMMITTED"
+      }
+     }
+    },
+    {
+     "title": "從 undo log 拿到 10000，不用等",
+     "body": "A 拿到 10000，而且沒有等 B：一致性讀不加鎖，也不理會別人的鎖，其他連線可以同時修改。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "b",
+       "row"
+      ],
+      "on": [
+       "undo",
+       "a"
+      ],
+      "status": {
+       "a": "ok"
+      },
+      "flow": {
+       "undo>a": "go"
+      },
+      "data": {
+       "row": "7000 未提交",
+       "undo": "10000",
+       "a": "讀到 10000"
+      },
+      "tags": {
+       "left": "READ COMMITTED"
+      }
+     }
+    },
+    {
+     "title": "第 3 秒：B ROLLBACK",
+     "body": "還原用的是同一份 undo log：把舊值 10000 寫回資料列。7000 從來沒有被提交過。",
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "b",
+       "row"
+      ],
+      "flow": {
+       "row>undo": "back"
+      },
+      "data": {
+       "row": "10000",
+       "undo": "10000"
+      },
+      "tags": {
+       "left": "髒讀那段腳本"
+      }
+     }
+    },
+    {
+     "title": "第 4 秒：兩種層級都讀到 10000",
+     "body": "資料列又是已提交的 10000，A 直接讀到。",
+     "note": {
+      "label": "實跑結果",
+      "text": "READ UNCOMMITTED 三次讀到 10000、7000、10000；READ COMMITTED 三次都是 10000，而且每次都馬上回傳。"
+     },
+     "state": {
+      "done": [
+       "b"
+      ],
+      "on": [
+       "a",
+       "row"
+      ],
+      "flow": {
+       "a>row": "back"
+      },
+      "data": {
+       "row": "10000",
+       "a": "讀到 10000"
+      },
+      "tags": {
+       "left": "髒讀那段腳本"
+      }
+     }
+    },
+    {
+     "title": "換一段：B 扣 3000，立刻提交",
+     "body": "不可重複讀那段：A 第 0 秒已經讀過一次 10000；B 第 1 秒扣 3000，autocommit 讓它立刻提交。資料列是已提交的 7000，舊的 10000 留在 undo log。",
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "b",
+       "row"
+      ],
+      "flow": {
+       "b>row": "go"
+      },
+      "data": {
+       "row": "7000 已提交",
+       "undo": "10000",
+       "a": "第一次 10000"
+      },
+      "tags": {
+       "left": "不可重複讀那段"
+      }
+     }
+    },
+    {
+     "title": "第 2 秒，READ COMMITTED：讀到 7000",
+     "body": "READ COMMITTED 每次讀都建新快照。B 在這份快照建立前就提交了，7000 看得到。同一筆交易裡讀同一列兩次，結果不同。",
+     "state": {
+      "done": [
+       "b"
+      ],
+      "on": [
+       "a",
+       "row"
+      ],
+      "status": {
+       "a": "bad"
+      },
+      "flow": {
+       "a>row": "back"
+      },
+      "data": {
+       "row": "7000 已提交",
+       "undo": "10000",
+       "a": "讀到 7000"
+      },
+      "tags": {
+       "left": "READ COMMITTED"
+      }
+     }
+    },
+    {
+     "title": "第 2 秒，REPEATABLE READ：沿用第一次的快照",
+     "body": "REPEATABLE READ 整筆交易都用第一次讀取（第 0 秒）時建立的快照。B 第 1 秒才提交，比快照新，看不到，一樣沿著 <code>DB_ROLL_PTR</code> 往回找。",
+     "state": {
+      "done": [
+       "b"
+      ],
+      "on": [
+       "row",
+       "undo"
+      ],
+      "flow": {
+       "row>undo": "go"
+      },
+      "data": {
+       "row": "7000 已提交",
+       "undo": "10000"
+      },
+      "tags": {
+       "left": "REPEATABLE READ"
+      }
+     }
+    },
+    {
+     "title": "拿回 10000：可重複讀",
+     "body": "A 第二次還是 10000，跟第一次一樣。這份快照只管一般 SELECT；加了 FOR SHARE、FOR UPDATE 的鎖定讀讀的是最新版本。",
+     "note": {
+      "label": "實跑結果",
+      "text": "READ COMMITTED 讀到 10000、7000；REPEATABLE READ 讀到 10000、10000。"
+     },
+     "state": {
+      "done": [
+       "b",
+       "row"
+      ],
+      "on": [
+       "undo",
+       "a"
+      ],
+      "status": {
+       "a": "ok"
+      },
+      "flow": {
+       "undo>a": "go"
+      },
+      "data": {
+       "row": "7000 已提交",
+       "undo": "10000",
+       "a": "讀到 10000"
+      },
+      "tags": {
+       "left": "REPEATABLE READ"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "deadlock",
+   "title": "兩筆轉帳互等，InnoDB 還原其中一筆",
+   "legend": "前七步照上面實跑的腳本；最後一步是改成固定順序後的樣子，沒有實跑。左下、右下是兩個帳戶目前的餘額（含還沒提交的改動）。",
+   "nodes": [
+    {
+     "id": "a",
+     "label": "交易 A",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "acc1",
+     "label": "帳戶 1",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "acc2",
+     "label": "帳戶 2",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "b",
+     "label": "交易 B",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "a",
+     "acc1"
+    ],
+    [
+     "a",
+     "acc2"
+    ],
+    [
+     "b",
+     "acc2"
+    ],
+    [
+     "b",
+     "acc1"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "起點：兩筆方向相反的轉帳",
+     "body": "A 從帳戶 1 轉 1000 到帳戶 2；B 同時從帳戶 2 轉 500 到帳戶 1。兩邊鎖帳戶的順序剛好相反。",
+     "state": {
+      "tags": {
+       "left": "帳戶 1：10000",
+       "right": "帳戶 2：5000"
+      }
+     }
+    },
+    {
+     "title": "第 0 秒：A 改帳戶 1，鎖住它",
+     "body": "<code>UPDATE … WHERE id = 1</code> 拿到帳戶 1 的排他鎖。鎖要到交易提交或還原才放。",
+     "state": {
+      "on": [
+       "a",
+       "acc1"
+      ],
+      "flow": {
+       "a>acc1": "go"
+      },
+      "data": {
+       "a": "持有 1",
+       "acc1": "A 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：9000",
+       "right": "帳戶 2：5000"
+      }
+     }
+    },
+    {
+     "title": "第 1 秒：B 改帳戶 2，鎖住它",
+     "body": "B 的 <code>UPDATE … WHERE id = 2</code> 拿到帳戶 2 的排他鎖。到這裡兩邊各鎖一個，互不相干。",
+     "state": {
+      "done": [
+       "a",
+       "acc1"
+      ],
+      "on": [
+       "b",
+       "acc2"
+      ],
+      "flow": {
+       "b>acc2": "go"
+      },
+      "data": {
+       "a": "持有 1",
+       "acc1": "A 鎖住",
+       "b": "持有 2",
+       "acc2": "B 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：9000",
+       "right": "帳戶 2：4500"
+      }
+     }
+    },
+    {
+     "title": "第 1 秒：B 要帳戶 1，開始等 A",
+     "body": "B 緊接著的 <code>UPDATE … WHERE id = 1</code> 要帳戶 1 的排他鎖，A 還握著，B 開始等。這時還只是普通的等鎖：A 一提交，B 就能往下走。",
+     "state": {
+      "done": [
+       "a",
+       "acc2"
+      ],
+      "on": [
+       "b",
+       "acc1"
+      ],
+      "flow": {
+       "b>acc1": "mixed"
+      },
+      "data": {
+       "a": "持有 1",
+       "acc1": "A 鎖住",
+       "b": "持有 2 等 1",
+       "acc2": "B 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：9000",
+       "right": "帳戶 2：4500"
+      }
+     }
+    },
+    {
+     "title": "第 2 秒：A 要帳戶 2，繞成一個環",
+     "body": "A 的 <code>UPDATE … WHERE id = 2</code> 要帳戶 2，B 握著。現在 A 等 B、B 等 A，每一筆都持有另一筆需要的鎖，等再久也不會有人放手，這就是死結。",
+     "state": {
+      "done": [
+       "acc1",
+       "b"
+      ],
+      "on": [
+       "a",
+       "acc2"
+      ],
+      "status": {
+       "a": "bad",
+       "b": "bad"
+      },
+      "flow": {
+       "a>acc2": "mixed"
+      },
+      "data": {
+       "a": "持有 1 等 2",
+       "acc1": "A 鎖住",
+       "b": "持有 2 等 1",
+       "acc2": "B 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：9000",
+       "right": "帳戶 2：4500"
+      }
+     }
+    },
+    {
+     "title": "InnoDB 偵測到死結，還原 A",
+     "body": "死結偵測預設開啟，InnoDB 發現這個環，挑一筆還原來解開，盡量挑改動列數少的。這裡兩筆都只改了一列，選了 A：A 收到 ERROR 1213，<b>整筆</b>還原，帳戶 1 回到 10000，A 手上的鎖也放掉。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlock-detection.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "怎麼看是誰被還原",
+      "text": "SHOW ENGINE INNODB STATUS 的 LATEST DETECTED DEADLOCK：(1) 是 B（交易 2615）、(2) 是 A（2614），最後一行 WE ROLL BACK TRANSACTION (2)。"
+     },
+     "state": {
+      "on": [
+       "a",
+       "acc1"
+      ],
+      "status": {
+       "a": "bad"
+      },
+      "data": {
+       "a": "ERROR 1213",
+       "acc1": "已放開",
+       "b": "持有 2 等 1",
+       "acc2": "B 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：10000",
+       "right": "帳戶 2：4500"
+      }
+     }
+    },
+    {
+     "title": "B 拿到帳戶 1，提交",
+     "body": "B 等了約 1 秒（1 row affected (1.01 sec)）拿到帳戶 1 的鎖，加 500 後提交。結果只有 B 的轉帳生效；A 那邊的應用程式要整筆重做。",
+     "state": {
+      "done": [
+       "acc2"
+      ],
+      "on": [
+       "b",
+       "acc1"
+      ],
+      "off": [
+       "a"
+      ],
+      "status": {
+       "b": "ok"
+      },
+      "flow": {
+       "b>acc1": "go"
+      },
+      "data": {
+       "a": "整筆還原",
+       "acc1": "B 鎖住",
+       "b": "提交",
+       "acc2": "B 鎖住"
+      },
+      "tags": {
+       "left": "帳戶 1：10500",
+       "right": "帳戶 2：4500"
+      }
+     }
+    },
+    {
+     "title": "改成固定順序：都先鎖帳號小的",
+     "body": "不管誰轉給誰，一律先鎖帳號小的那個。B 一開始就要帳戶 1，排在 A 後面等，手上沒有 A 要的東西；A 接著拿帳戶 2、提交、放鎖，B 再往下走，等待不會繞成環。",
+     "state": {
+      "on": [
+       "a",
+       "acc1"
+      ],
+      "off": [
+       "acc2"
+      ],
+      "flow": {
+       "b>acc1": "mixed"
+      },
+      "data": {
+       "a": "持有 1",
+       "acc1": "A 鎖住",
+       "b": "等 1"
+      },
+      "tags": {
+       "left": "沒有實跑",
+       "right": "固定順序"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

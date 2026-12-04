@@ -1,0 +1,396 @@
+{
+ "scenes": [
+  {
+   "id": "failover",
+   "title": "換主機時，同一把鎖發給了兩個人",
+   "legend": "照上面那張時間軸一步一步走；鎖的鍵與指令沿用前面 SET 訂單123 的例子。",
+   "nodes": [
+    {
+     "id": "a",
+     "label": "用戶端 A"
+    },
+    {
+     "id": "m",
+     "label": "主機"
+    },
+    {
+     "id": "r",
+     "label": "從機"
+    },
+    {
+     "id": "b",
+     "label": "用戶端 B"
+    }
+   ],
+   "links": [
+    [
+     "a",
+     "m"
+    ],
+    [
+     "m",
+     "r"
+    ],
+    [
+     "r",
+     "b"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "A 向主機上鎖",
+     "body": "A 送出 <code>SET 訂單123 a8f3c2… NX PX 30000</code>。主機上沒有這個鍵，寫得進去。",
+     "state": {
+      "on": [
+       "a",
+       "m"
+      ],
+      "flow": {
+       "a>m": "go"
+      },
+      "data": {
+       "m": "鎖：A"
+      }
+     }
+    },
+    {
+     "title": "主機先回「好」，A 開始工作",
+     "body": "主機回應 OK，A 以為鎖已經穩穩拿到。主機把資料複製給從機是<b>非同步</b>的：先回應用戶端，之後才把這筆寫入送去從機。",
+     "state": {
+      "done": [
+       "m"
+      ],
+      "on": [
+       "a"
+      ],
+      "flow": {
+       "a>m": "back"
+      },
+      "data": {
+       "m": "鎖：A",
+       "a": "持有鎖",
+       "r": "還沒有"
+      }
+     }
+    },
+    {
+     "title": "還沒複製過去，主機掛了",
+     "body": "這筆寫入還在路上，主機就當掉了。從機上沒有「訂單123」這個鍵。",
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "m",
+       "r"
+      ],
+      "status": {
+       "m": "bad"
+      },
+      "flow": {
+       "m>r": "mixed"
+      },
+      "drops": {
+       "m>r": "沒送到"
+      },
+      "data": {
+       "m": "當機",
+       "a": "持有鎖",
+       "r": "沒有這把鎖"
+      }
+     }
+    },
+    {
+     "title": "從機升為新主機",
+     "body": "主機沒回應，哨兵（Sentinel）自動把從機升上來接手。新主機從來沒看過 A 那把鎖。",
+     "note": {
+      "label": "前面講過的",
+      "text": "哨兵就是一組專門盯著主機有沒有活著的程序，掛了自動換人。換人這件事，正是鎖出事的時候。"
+     },
+     "state": {
+      "done": [
+       "a"
+      ],
+      "on": [
+       "r"
+      ],
+      "off": [
+       "m"
+      ],
+      "data": {
+       "a": "持有鎖",
+       "r": "新主機"
+      }
+     }
+    },
+    {
+     "title": "B 也拿到同一把鎖",
+     "body": "B 對新主機送同樣的 <code>SET … NX</code>。新主機上沒有這個鍵，B 也寫進去了。現在 A、B 都以為自己持有鎖，會同時去改同一筆資料。",
+     "state": {
+      "on": [
+       "r",
+       "b"
+      ],
+      "off": [
+       "m"
+      ],
+      "status": {
+       "a": "bad",
+       "b": "bad"
+      },
+      "flow": {
+       "r>b": "back"
+      },
+      "data": {
+       "a": "持有鎖",
+       "r": "鎖：B",
+       "b": "持有鎖"
+      },
+      "tags": {
+       "right": "兩個人同時拿著"
+      }
+     }
+    },
+    {
+     "title": "不是設定錯，是複製方式本來就這樣",
+     "body": "Sentinel 加 Redis 不保證故障期間已確認的寫入會被保留，原因就是非同步複製。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/\" target=\"_blank\" rel=\"noopener\">出處</a> 叢集的每一組主從內部也是同樣的複製方式，同樣會發生。",
+     "note": {
+      "label": "什麼時候可以接受",
+      "text": "如果故障期間偶爾有兩個用戶端同時持有鎖也沒關係，就可以用這種以複製為基礎的做法。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "off": [
+       "m"
+      ],
+      "status": {
+       "a": "bad",
+       "b": "bad"
+      },
+      "data": {
+       "a": "持有鎖",
+       "r": "鎖：B",
+       "b": "持有鎖"
+      },
+      "tags": {
+       "right": "兩個人同時拿著"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fencing",
+   "title": "鎖過期了，號碼牌在資料庫擋人",
+   "legend": "33、34 號是 Kleppmann 原文的例子；鎖的有效時間 30 秒沿用前面 PX 30000，示意用。",
+   "nodes": [
+    {
+     "id": "a",
+     "label": "用戶端 A",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "lock",
+     "label": "鎖服務",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "b",
+     "label": "用戶端 B",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "db",
+     "label": "資料庫",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "a",
+     "lock"
+    ],
+    [
+     "lock",
+     "b"
+    ],
+    [
+     "a",
+     "db"
+    ],
+    [
+     "b",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "A 拿到鎖，號碼 33",
+     "body": "每次有用戶端拿到鎖，鎖服務就把號碼加一，跟鎖一起發出去。A 拿到的是 33 號。",
+     "state": {
+      "on": [
+       "a",
+       "lock"
+      ],
+      "flow": {
+       "a>lock": "back"
+      },
+      "data": {
+       "lock": "A·33 號",
+       "a": "33 號"
+      },
+      "tags": {
+       "right": "鎖有效 30 秒"
+      }
+     }
+    },
+    {
+     "title": "A 卡住了：垃圾回收暫停",
+     "body": "A 的程式碰上垃圾回收暫停（GC pause，程式語言自動清理記憶體時整支程式停住）。網路延遲、機器被暫停、磁碟卡住，效果都一樣。",
+     "state": {
+      "done": [
+       "lock"
+      ],
+      "on": [
+       "a"
+      ],
+      "status": {
+       "a": "off"
+      },
+      "data": {
+       "lock": "A·33 號",
+       "a": "暫停中"
+      },
+      "tags": {
+       "right": "鎖有效 30 秒"
+      }
+     }
+    },
+    {
+     "title": "鎖到期，A 不知道",
+     "body": "有效時間到，鍵自動消失。A 還停在那裡，以為自己還鎖著。續約也幫不上忙：讓鎖過期的原因，正好也讓續約送不出去。",
+     "state": {
+      "on": [
+       "lock"
+      ],
+      "status": {
+       "a": "off"
+      },
+      "data": {
+       "lock": "沒人持有",
+       "a": "暫停中"
+      },
+      "tags": {
+       "right": "鎖已到期"
+      }
+     }
+    },
+    {
+     "title": "B 拿到鎖，號碼 34",
+     "body": "鎖空出來，B 拿到，號碼加一變成 34。",
+     "state": {
+      "on": [
+       "lock",
+       "b"
+      ],
+      "status": {
+       "a": "off"
+      },
+      "flow": {
+       "lock>b": "go"
+      },
+      "data": {
+       "lock": "B·34 號",
+       "a": "暫停中",
+       "b": "34 號"
+      }
+     }
+    },
+    {
+     "title": "B 帶著 34 號寫入",
+     "body": "寫資料時把號碼一起帶上。資料庫記下「看過的最大號碼是 34」，接受這筆寫入。",
+     "state": {
+      "done": [
+       "lock"
+      ],
+      "on": [
+       "b",
+       "db"
+      ],
+      "status": {
+       "a": "off",
+       "db": "ok"
+      },
+      "flow": {
+       "b>db": "go"
+      },
+      "data": {
+       "lock": "B·34 號",
+       "a": "暫停中",
+       "b": "34 號",
+       "db": "最大 34"
+      }
+     }
+    },
+    {
+     "title": "A 醒來，帶著 33 號來寫：擋掉",
+     "body": "A 繼續做它以為還有鎖保護的工作。資料庫已經處理過 34 號，33 比它小，拒絕這筆請求。<a class=\"fixsrc\" href=\"https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "沒有號碼會怎樣",
+      "text": "資料庫分不出哪一個持有者的鎖還有效，A 的寫入照樣進去，蓋掉 B 剛寫好的內容。"
+     },
+     "state": {
+      "done": [
+       "lock",
+       "b"
+      ],
+      "on": [
+       "a",
+       "db"
+      ],
+      "status": {
+       "a": "bad",
+       "db": "ok"
+      },
+      "flow": {
+       "a>db": "mixed"
+      },
+      "drops": {
+       "a>db": "33 擋掉"
+      },
+      "data": {
+       "lock": "B·34 號",
+       "a": "33 號",
+       "b": "34 號",
+       "db": "最大 34"
+      }
+     }
+    },
+    {
+     "title": "擋人的是資料庫，不是鎖服務",
+     "body": "擋人的動作發生在資料庫端：鎖服務再可靠，持有者還是可能在鎖過期後動資料。號碼本身也要永不倒退，換主機時會倒退的計數器（例如自己在 Redis 用 <code>INCR</code> 做的）不夠用。",
+     "state": {
+      "on": [
+       "db"
+      ],
+      "done": [
+       "lock"
+      ],
+      "status": {
+       "db": "ok"
+      },
+      "data": {
+       "lock": "B·34 號",
+       "a": "33 號",
+       "b": "34 號",
+       "db": "最大 34"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

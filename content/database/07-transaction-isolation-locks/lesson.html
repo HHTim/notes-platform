@@ -314,6 +314,7 @@ COMMIT;</code></pre>
 </svg>
 <figcaption>MVCC 的版本鏈（交易編號是示意）：讀到一列時比對 DB_TRX_ID，這個版本比自己的快照新，就沿著 DB_ROLL_PTR 到 undo log 找回舊版本。</figcaption>
 </figure>
+<div class="scene" data-scene="mvcc"></div>
 <p><strong>長交易的代價。</strong>只要還有交易的快照可能用到某段 undo log，它就不能清掉。所以要定期提交交易，連只做一致性讀的交易也一樣；否則 InnoDB 沒辦法丟掉 update undo log 裡的資料，還原區段可能長得太大，塞滿它所在的 undo 表空間。<a class="fixsrc" href="https://dev.mysql.com/doc/refman/8.4/en/innodb-multi-versioning.html" target="_blank" rel="noopener">出處</a> 實務上，報表程式開了交易一直不關、或連線池裡的連線忘了提交，都會讓 undo 越積越多。</p>
 <p class="formula">快照讀（一般 SELECT）讀舊版本、不加鎖；鎖定讀（FOR SHARE、FOR UPDATE）與 UPDATE、DELETE 讀最新版本、要加鎖</p>
 
@@ -801,6 +802,7 @@ ERROR 1213 (40001) at line 4: Deadlock found when trying to get lock; try restar
 </svg>
 <figcaption>實跑結果：A 收到 ERROR 1213、整筆被還原；B 的第二個 UPDATE 等了約 1 秒（1 row affected (1.01 sec)）後完成並提交。最後帳戶 1 是 10500、帳戶 2 是 4500：只有 B 的轉帳生效。</figcaption>
 </figure>
+<div class="scene" data-scene="deadlock"></div>
 <p><strong>InnoDB 怎麼處理：</strong>死結偵測預設開啟，InnoDB 自動偵測交易死結，並還原一筆或多筆交易來解開；它盡量挑小的交易還原，交易的大小以插入、更新、刪除的列數計。<a class="fixsrc" href="https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlock-detection.html" target="_blank" rel="noopener">出處</a> 跟等鎖逾時不同，死結的受害者是<strong>整筆交易</strong>被還原。</p>
 <p><strong>怎麼看：</strong><code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code> 區段，列出牽涉哪些交易、各自正在執行的語句、持有與需要的鎖，以及 InnoDB 決定還原哪一筆。<a class="fixsrc" href="https://dev.mysql.com/doc/refman/8.4/en/innodb-standard-monitor.html" target="_blank" rel="noopener">出處</a> 實跑的內容（省略了每筆記錄的十六進位欄位）：</p>
 <pre><code>LATEST DETECTED DEADLOCK

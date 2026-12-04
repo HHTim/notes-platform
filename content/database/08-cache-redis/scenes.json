@@ -1,0 +1,317 @@
+{
+ "scenes": [
+  {
+   "id": "twolayer",
+   "title": "資料改了，每一台的本地快取怎麼辦",
+   "legend": "匯率沿用失效順序那段的 31.5、31.7，示意用；第 8 步起回到乙剛改完那一刻，換一種做法。",
+   "nodes": [
+    {
+     "id": "ga",
+     "label": "甲・本地",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "gb",
+     "label": "乙・本地",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "gc",
+     "label": "丙・本地",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "redis",
+     "label": "Redis",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "db",
+     "label": "資料庫",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "ga",
+     "redis"
+    ],
+    [
+     "gb",
+     "redis"
+    ],
+    [
+     "gc",
+     "redis"
+    ],
+    [
+     "redis",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "三台都讀過 rate:USD",
+     "body": "讀的順序是本地 → Redis → 資料庫。三台應用程式記憶體裡各有一份 31.5，Redis 也有一份。",
+     "state": {
+      "on": [
+       "ga",
+       "gb",
+       "gc"
+      ],
+      "data": {
+       "ga": "31.5",
+       "gb": "31.5",
+       "gc": "31.5",
+       "redis": "31.5",
+       "db": "31.5"
+      },
+      "tags": {
+       "left": "rate:USD"
+      }
+     }
+    },
+    {
+     "title": "乙改匯率：先更新資料庫",
+     "body": "照 Cache-Aside 的順序，先更新資料庫成 31.7。",
+     "state": {
+      "on": [
+       "gb",
+       "db"
+      ],
+      "data": {
+       "ga": "31.5",
+       "gb": "31.5",
+       "gc": "31.5",
+       "redis": "31.5",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD"
+      }
+     }
+    },
+    {
+     "title": "再刪 Redis，也刪自己的本地",
+     "body": "乙刪掉 Redis 那把 key，自己記憶體裡那份也順手刪掉。共用的那一層刪一次就好。",
+     "state": {
+      "done": [
+       "db"
+      ],
+      "on": [
+       "gb",
+       "redis"
+      ],
+      "flow": {
+       "gb>redis": "go"
+      },
+      "data": {
+       "ga": "31.5",
+       "gb": "已刪",
+       "gc": "31.5",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD"
+      }
+     }
+    },
+    {
+     "title": "甲、丙還在回 31.5",
+     "body": "甲、丙記憶體裡那份沒人去刪，它們繼續回舊值。本地那一層散在每一台機器上，這就是兩層快取難的地方。",
+     "state": {
+      "on": [
+       "ga",
+       "gc"
+      ],
+      "status": {
+       "ga": "bad",
+       "gc": "bad"
+      },
+      "data": {
+       "ga": "31.5",
+       "gb": "已刪",
+       "gc": "31.5",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD"
+      }
+     }
+    },
+    {
+     "title": "做法一：本地只設很短的 TTL",
+     "body": "本地層只留幾秒到幾十秒，過了就不再視為有效。最簡單，代價是舊值最多活到本地 TTL 到期。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/reference/client-side-caching/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "ga",
+       "gc"
+      ],
+      "data": {
+       "ga": "到期",
+       "gb": "已刪",
+       "gc": "到期",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法一：短 TTL"
+      }
+     }
+    },
+    {
+     "title": "甲下一次讀：一路查到資料庫",
+     "body": "甲的本地沒有，Redis 也沒有，查資料庫拿到 31.7，回填到 Redis。",
+     "state": {
+      "on": [
+       "redis",
+       "db"
+      ],
+      "flow": {
+       "redis>db": "back"
+      },
+      "data": {
+       "ga": "到期",
+       "gb": "已刪",
+       "gc": "到期",
+       "redis": "31.7",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法一：短 TTL"
+      }
+     }
+    },
+    {
+     "title": "再回填到甲的本地",
+     "body": "甲把 31.7 放回自己記憶體，之後在 TTL 內都直接從本地回。",
+     "state": {
+      "done": [
+       "redis",
+       "db"
+      ],
+      "on": [
+       "ga"
+      ],
+      "status": {
+       "ga": "ok"
+      },
+      "flow": {
+       "ga>redis": "back"
+      },
+      "data": {
+       "ga": "31.7",
+       "gb": "已刪",
+       "gc": "到期",
+       "redis": "31.7",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法一：短 TTL"
+      }
+     }
+    },
+    {
+     "title": "做法二：乙發一則失效通知",
+     "body": "回到乙剛改完的那一刻。乙除了刪 Redis，再對一個頻道發布「rate:USD 失效了」（Pub/Sub，發布與訂閱）。",
+     "state": {
+      "on": [
+       "gb",
+       "redis"
+      ],
+      "flow": {
+       "gb>redis": "go"
+      },
+      "data": {
+       "ga": "31.5",
+       "gb": "已刪",
+       "gc": "31.5",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法二：Pub/Sub"
+      }
+     }
+    },
+    {
+     "title": "每一台收到通知，刪自己那份",
+     "body": "甲、丙都訂閱了這個頻道，收到訊息就刪掉自己記憶體裡的 rate:USD；下一次讀會往下拿到 31.7。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/reference/client-side-caching/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "gb"
+      ],
+      "on": [
+       "redis",
+       "ga",
+       "gc"
+      ],
+      "status": {
+       "ga": "ok",
+       "gc": "ok"
+      },
+      "flow": {
+       "ga>redis": "back",
+       "gc>redis": "back"
+      },
+      "data": {
+       "ga": "已刪",
+       "gb": "已刪",
+       "gc": "已刪",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法二：Pub/Sub"
+      }
+     }
+    },
+    {
+     "title": "做法三：讓 Redis 記住誰讀過",
+     "body": "用戶端追蹤（client tracking）：Redis 6 起直接支援用戶端快取，由 Redis 記住哪個用戶端讀過哪把 key，key 被改時主動通知它們刪，應用程式不必自己管頻道。<a class=\"fixsrc\" href=\"https://redis.io/docs/latest/develop/reference/client-side-caching/\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "gb"
+      ],
+      "on": [
+       "redis",
+       "ga",
+       "gc"
+      ],
+      "status": {
+       "ga": "ok",
+       "gc": "ok"
+      },
+      "flow": {
+       "ga>redis": "back",
+       "gc>redis": "back"
+      },
+      "data": {
+       "ga": "已刪",
+       "gb": "已刪",
+       "gc": "已刪",
+       "redis": "已刪",
+       "db": "31.7"
+      },
+      "tags": {
+       "left": "rate:USD",
+       "right": "做法三：用戶端追蹤"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

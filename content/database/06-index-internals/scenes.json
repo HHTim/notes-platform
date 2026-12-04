@@ -1,0 +1,296 @@
+{
+ "scenes": [
+  {
+   "id": "lookup",
+   "title": "從根走到葉，再回表",
+   "legend": "上排是二級索引 idx_acct_date，下排是叢集索引。根與中間節點的分界值是示意；葉節點的值照範例表的產生規則算出。",
+   "nodes": [
+    {
+     "id": "sr",
+     "label": "二級・根",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "sm",
+     "label": "二級・中間",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "sl",
+     "label": "二級・葉",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "cl",
+     "label": "叢集・葉",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "cm",
+     "label": "叢集・中間",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "cr",
+     "label": "叢集・根",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "sr",
+     "sm"
+    ],
+    [
+     "sm",
+     "sl"
+    ],
+    [
+     "sl",
+     "cr"
+    ],
+    [
+     "cr",
+     "cm"
+    ],
+    [
+     "cm",
+     "cl"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "查詢：帳號 0000001234 的 2026 年交易",
+     "body": "<code>SELECT * FROM tx WHERE account_no = '0000001234' AND tx_date &gt;= '2026-01-01'</code>。EXPLAIN ANALYZE 實跑：走 idx_acct_date 範圍掃描，實際 51 列。<code>SELECT *</code> 要 amount、channel、memo，這幾欄不在二級索引裡。",
+     "state": {
+      "on": [
+       "sr"
+      ],
+      "data": {
+       "sr": "0700|1400"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "根：往第二個孩子走",
+     "body": "根節點只放分界值。0000001234 比 0000000700 大、比 0000001400 小，往中間那個孩子走。一個節點是一頁 16KB，能放幾百個分界值，所以樹很矮。",
+     "state": {
+      "done": [
+       "sr"
+      ],
+      "on": [
+       "sm"
+      ],
+      "flow": {
+       "sr>sm": "go"
+      },
+      "data": {
+       "sr": "0700|1400",
+       "sm": "0700〜1399"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "葉：找到第一筆符合的記錄",
+     "body": "葉節點依（帳號, 日期）排好，每筆後面帶著主鍵 id。第一筆符合的是（0000001234, 2026-01-02），主鍵 id 5234。",
+     "state": {
+      "done": [
+       "sr",
+       "sm"
+      ],
+      "on": [
+       "sl"
+      ],
+      "flow": {
+       "sm>sl": "go"
+      },
+      "data": {
+       "sm": "0700〜1399",
+       "sl": "#5234"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "沿著葉節點往右讀",
+     "body": "從這裡往右讀，讀到帳號不是 0000001234 就停，一共 51 筆。帳號和日期兩個條件都能在索引記錄上判斷，先在索引裡測，不符合的就不回表，這叫索引條件下推，EXPLAIN ANALYZE 裡的 <code>with index condition</code> 就是它。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/index-condition-pushdown-optimization.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "sr",
+       "sm"
+      ],
+      "on": [
+       "sl"
+      ],
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "回表：拿 id 5234 去叢集索引",
+     "body": "二級索引只有帳號、日期和 id，拿不到金額。拿主鍵 5234 回叢集索引，從它的根重新往下找。",
+     "state": {
+      "done": [
+       "sr",
+       "sm",
+       "sl"
+      ],
+      "on": [
+       "cr"
+      ],
+      "flow": {
+       "sl>cr": "go"
+      },
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id",
+       "cr": "id 5234"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "叢集索引：根到中間",
+     "body": "叢集索引也是一棵 B+ 樹，分界值是主鍵。走法一樣：比大小，往對的孩子走。",
+     "state": {
+      "done": [
+       "sr",
+       "sm",
+       "sl",
+       "cr"
+      ],
+      "on": [
+       "cm"
+      ],
+      "flow": {
+       "cr>cm": "go"
+      },
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id",
+       "cr": "id 5234"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "叢集索引的葉節點就是整列",
+     "body": "找到葉節點就找到整列：id 5234、0000001234、2026-01-02、51586.00、ATM。<code>SELECT *</code> 要的欄位都在這裡。",
+     "state": {
+      "done": [
+       "sr",
+       "sm",
+       "sl",
+       "cr",
+       "cm"
+      ],
+      "on": [
+       "cl"
+      ],
+      "status": {
+       "cl": "ok"
+      },
+      "flow": {
+       "cm>cl": "go"
+      },
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id",
+       "cl": "51586 ATM"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "51 個 id，每個都走一趟",
+     "body": "回表是一個 id 一個 id 做的：51 筆就回叢集索引 51 次。只查帳號、不限日期時是 100 筆，就回 100 次。",
+     "state": {
+      "done": [
+       "sr",
+       "sm",
+       "sl"
+      ],
+      "on": [
+       "cr",
+       "cm",
+       "cl"
+      ],
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id",
+       "cr": "回 51 次"
+      },
+      "tags": {
+       "left": "SELECT *"
+      }
+     }
+    },
+    {
+     "title": "覆蓋索引：下排整棵不用碰",
+     "body": "改成只要 <code>id, account_no, tx_date</code>，這幾欄二級索引都有（主鍵 id 本來就帶著），走到葉節點就能回傳。EXPLAIN 的 Extra 從 <code>Using index condition</code> 變成 <code>Using index</code>，下一段有實跑。",
+     "state": {
+      "done": [
+       "sr",
+       "sm"
+      ],
+      "on": [
+       "sl"
+      ],
+      "status": {
+       "sl": "ok"
+      },
+      "off": [
+       "cr",
+       "cm",
+       "cl"
+      ],
+      "counts": {
+       "sl": "51 筆"
+      },
+      "data": {
+       "sl": "51 個 id"
+      },
+      "tags": {
+       "left": "Using index"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
