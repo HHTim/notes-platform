@@ -1,0 +1,455 @@
+{
+ "scenes": [
+  {
+   "id": "generations",
+   "title": "一個物件從 Eden 走到老年代",
+   "legend": "物件個數與「複製 2 次就晉升」的門檻都是示意用；格子裡是該區目前放的物件。",
+   "nodes": [
+    {
+     "id": "new",
+     "label": "new 物件",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "eden",
+     "label": "Eden",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "old",
+     "label": "老年代",
+     "row": 0,
+     "col": 3
+    },
+    {
+     "id": "s0",
+     "label": "Survivor 甲",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "s1",
+     "label": "Survivor 乙",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "new",
+     "eden"
+    ],
+    [
+     "eden",
+     "s0"
+    ],
+    [
+     "eden",
+     "s1"
+    ],
+    [
+     "s0",
+     "s1"
+    ],
+    [
+     "old",
+     "s1"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "新物件配置在 Eden",
+     "body": "程式一直 <code>new</code> 物件，大多數一開始配置在 Eden。兩塊 Survivor 都還空著。",
+     "state": {
+      "on": [
+       "eden"
+      ],
+      "done": [
+       "new"
+      ],
+      "flow": {
+       "new>eden": "go"
+      },
+      "data": {
+       "eden": "10 個物件",
+       "s0": "空",
+       "s1": "空",
+       "old": "空"
+      }
+     }
+    },
+    {
+     "title": "Eden 滿了：年輕代回收",
+     "body": "Eden 滿了就做一次年輕代回收（minor collection），只處理年輕代。10 個物件裡大部分已經沒人參考，只有 X 還活著。",
+     "state": {
+      "on": [
+       "eden"
+      ],
+      "status": {
+       "eden": "bad"
+      },
+      "data": {
+       "eden": "滿：X 還活著",
+       "s0": "空",
+       "s1": "空",
+       "old": "空"
+      }
+     }
+    },
+    {
+     "title": "活的 X 複製到空的 Survivor 甲",
+     "body": "回收時，活物件複製到空的那塊 Survivor，Eden 整塊清空。成本跟活物件數成正比，只搬 1 個，所以很快。<a class=\"fixsrc\" href=\"https://docs.oracle.com/en/java/javase/21/gctuning/garbage-collector-implementation1.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "s0"
+      ],
+      "done": [
+       "eden"
+      ],
+      "flow": {
+       "eden>s0": "go"
+      },
+      "data": {
+       "eden": "清空",
+       "s0": "X 複製 1 次",
+       "s1": "空",
+       "old": "空"
+      }
+     },
+     "note": {
+      "label": "對照實跑",
+      "text": "下面實跑 <code>Churn</code> 的日誌 <code>38M-&gt;1M(64M) 0.486ms</code> 就是這一步：回收前用了 38 MB，搬完只剩 1 MB，不到一毫秒。"
+     }
+    },
+    {
+     "title": "又配了一批，Eden 再滿",
+     "body": "程式繼續跑，Eden 又塞滿一批新物件，其中 Y 還活著。",
+     "state": {
+      "on": [
+       "eden"
+      ],
+      "done": [
+       "new"
+      ],
+      "flow": {
+       "new>eden": "go"
+      },
+      "status": {
+       "eden": "bad"
+      },
+      "data": {
+       "eden": "滿：Y 還活著",
+       "s0": "X 複製 1 次",
+       "s1": "空",
+       "old": "空"
+      }
+     }
+    },
+    {
+     "title": "第二次回收：Eden 的 Y 搬到乙",
+     "body": "這次空的是乙。Eden 裡活著的 Y 複製到乙。",
+     "state": {
+      "on": [
+       "s1"
+      ],
+      "done": [
+       "eden"
+      ],
+      "flow": {
+       "eden>s1": "go"
+      },
+      "data": {
+       "eden": "清空",
+       "s0": "X 複製 1 次",
+       "s1": "Y 複製 1 次",
+       "old": "空"
+      }
+     }
+    },
+    {
+     "title": "同一次回收：甲裡的 X 也搬到乙",
+     "body": "來源 Survivor 甲裡還活著的 X 也複製到乙，甲清空。回收完兩塊 Survivor 交換角色：下一次換甲當目的地。",
+     "state": {
+      "on": [
+       "s1"
+      ],
+      "done": [
+       "s0"
+      ],
+      "flow": {
+       "s0>s1": "go"
+      },
+      "data": {
+       "eden": "清空",
+       "s0": "空",
+       "s1": "X 2 次、Y 1 次",
+       "old": "空"
+      }
+     }
+    },
+    {
+     "title": "X 複製夠多次：晉升老年代",
+     "body": "下一次回收時，X 已經被複製過門檻次數，直接複製進老年代，這叫老化（aging）。Y 次數還不夠，跟 Eden 裡的活物件一起搬回甲。",
+     "state": {
+      "on": [
+       "old"
+      ],
+      "done": [
+       "s1"
+      ],
+      "flow": {
+       "s1>old": "go"
+      },
+      "data": {
+       "eden": "清空",
+       "s0": "Y 複製 2 次",
+       "s1": "空",
+       "old": "X"
+      }
+     }
+    },
+    {
+     "title": "老年代也滿了：主要回收",
+     "body": "活得久的物件一路晉升，老年代最後也會滿。那時做主要回收（major collection），整個堆都要處理，通常比年輕代回收久得多。",
+     "state": {
+      "on": [
+       "old"
+      ],
+      "status": {
+       "old": "bad"
+      },
+      "data": {
+       "eden": "…",
+       "s0": "…",
+       "s1": "…",
+       "old": "滿"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "gc-roots",
+   "title": "open() 結束後，誰還走得到",
+   "legend": "照上面 Branch.open() 那段程式碼。左上是靜態欄位，右上是 open() 執行時的方法框（a、tmp 這兩個區域變數），下排是堆積裡的物件。",
+   "nodes": [
+    {
+     "id": "active",
+     "label": "靜態 ACTIVE",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "frame",
+     "label": "open() 方法框",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "list",
+     "label": "清單物件",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "a001",
+     "label": "A001",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "tmp",
+     "label": "TMP",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "active",
+     "list"
+    ],
+    [
+     "list",
+     "a001"
+    ],
+    [
+     "frame",
+     "a001"
+    ],
+    [
+     "frame",
+     "tmp"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "a 指向新建的 A001",
+     "body": "<code>Account a = new Account(\"A001\")</code>：物件建在堆積上，方法框裡的區域變數 <code>a</code> 指著它。靜態欄位 <code>ACTIVE</code> 早就指著一份清單。",
+     "state": {
+      "on": [
+       "a001"
+      ],
+      "done": [
+       "frame",
+       "active",
+       "list"
+      ],
+      "flow": {
+       "frame>a001": "go"
+      },
+      "data": {
+       "frame": "a",
+       "active": "GC Root"
+      }
+     }
+    },
+    {
+     "title": "ACTIVE.add(a)：清單也指向 A001",
+     "body": "把 <code>a</code> 加進清單，現在有兩條參考指著 A001：方法框裡的 <code>a</code>，和清單裡的那一格。",
+     "state": {
+      "on": [
+       "a001"
+      ],
+      "done": [
+       "frame",
+       "active",
+       "list"
+      ],
+      "flow": {
+       "list>a001": "go"
+      },
+      "data": {
+       "frame": "a",
+       "active": "GC Root"
+      }
+     }
+    },
+    {
+     "title": "tmp 指向 TMP",
+     "body": "<code>Account tmp = new Account(\"TMP\")</code>：另一個物件，只有區域變數 <code>tmp</code> 指著。",
+     "state": {
+      "on": [
+       "tmp"
+      ],
+      "done": [
+       "frame",
+       "active",
+       "list",
+       "a001"
+      ],
+      "flow": {
+       "frame>tmp": "go"
+      },
+      "data": {
+       "frame": "a、tmp",
+       "active": "GC Root"
+      }
+     }
+    },
+    {
+     "title": "方法結束：a、tmp 消失",
+     "body": "<code>open()</code> 回傳，方法框連同 <code>a</code>、<code>tmp</code> 一起消失。從方法框出發的那兩條參考不存在了。",
+     "state": {
+      "done": [
+       "active",
+       "list",
+       "a001",
+       "tmp"
+      ],
+      "off": [
+       "frame"
+      ],
+      "data": {
+       "frame": "已結束",
+       "active": "GC Root"
+      }
+     }
+    },
+    {
+     "title": "回收器從 GC Root 出發",
+     "body": "回收器從根開始走。靜態欄位 <code>ACTIVE</code> 是一條 GC Root，順著它走到清單物件，清單是活的。",
+     "state": {
+      "on": [
+       "list"
+      ],
+      "done": [
+       "active"
+      ],
+      "off": [
+       "frame"
+      ],
+      "flow": {
+       "active>list": "go"
+      },
+      "status": {
+       "list": "ok"
+      },
+      "data": {
+       "frame": "已結束",
+       "active": "GC Root",
+       "list": "活的"
+      }
+     }
+    },
+    {
+     "title": "沿著清單走到 A001",
+     "body": "清單裡那一格指著 A001，所以 A001 也是活的。建立它的方法已經結束，但它被靜態清單抓住，不會被回收。",
+     "state": {
+      "on": [
+       "a001"
+      ],
+      "done": [
+       "active",
+       "list"
+      ],
+      "off": [
+       "frame"
+      ],
+      "flow": {
+       "list>a001": "go"
+      },
+      "status": {
+       "list": "ok",
+       "a001": "ok"
+      },
+      "data": {
+       "frame": "已結束",
+       "active": "GC Root",
+       "list": "活的",
+       "a001": "活的"
+      }
+     }
+    },
+    {
+     "title": "TMP 走不到：垃圾",
+     "body": "從任何根出發都走不到 TMP，它就是垃圾，記憶體可以重用。判斷標準是「走不走得到」，不是「方法結束了沒」。",
+     "state": {
+      "done": [
+       "active",
+       "list",
+       "a001"
+      ],
+      "off": [
+       "frame"
+      ],
+      "status": {
+       "list": "ok",
+       "a001": "ok",
+       "tmp": "bad"
+      },
+      "data": {
+       "frame": "已結束",
+       "active": "GC Root",
+       "list": "活的",
+       "a001": "活的",
+       "tmp": "垃圾"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

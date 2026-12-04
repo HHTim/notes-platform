@@ -1,0 +1,563 @@
+{
+ "scenes": [
+  {
+   "id": "pool-run",
+   "title": "核心 2、最大 4、佇列 2：七個任務依序送進來",
+   "legend": "照上面實跑的程式：七個任務都卡在門閂上不會結束。左下角是那一行實際印出來的輸出。",
+   "nodes": [
+    {
+     "id": "main",
+     "label": "main 送任務",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "core",
+     "label": "核心執行緒",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "queue",
+     "label": "佇列",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "extra",
+     "label": "加開執行緒",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "reject",
+     "label": "拒絕策略",
+     "row": 1,
+     "col": 3
+    }
+   ],
+   "links": [
+    [
+     "main",
+     "core"
+    ],
+    [
+     "main",
+     "queue"
+    ],
+    [
+     "main",
+     "extra"
+    ],
+    [
+     "main",
+     "reject"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "池子剛建好：一條執行緒都還沒有",
+     "body": "<code>new ThreadPoolExecutor(2, 4, 60, TimeUnit.SECONDS, new ArrayBlockingQueue&lt;&gt;(2))</code>：核心 2 條、最多 4 條、佇列放得下 2 個。執行緒不是一建好就開，任務進來才一條一條建。",
+     "state": {
+      "on": [
+       "main"
+      ],
+      "data": {
+       "main": "準備送任務",
+       "core": "0 / 2 條",
+       "queue": "0 / 2 個",
+       "extra": "0 / 2 條"
+      }
+     }
+    },
+    {
+     "title": "第 1 個任務：開第 1 條核心執行緒",
+     "body": "執行中的執行緒少於 <code>corePoolSize</code>，就新增執行緒，不排隊。<a class=\"fixsrc\" href=\"https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "core"
+      ],
+      "done": [
+       "main"
+      ],
+      "flow": {
+       "main>core": "go"
+      },
+      "data": {
+       "main": "第 1 個任務",
+       "core": "1 / 2 條",
+       "queue": "0 / 2 個",
+       "extra": "0 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 1，佇列 0"
+      }
+     }
+    },
+    {
+     "title": "第 2 個任務：再開一條，核心滿了",
+     "body": "還是少於 2 條，再開一條。即使第 1 條閒著也一樣開新的；這裡兩條都卡在門閂上。",
+     "state": {
+      "on": [
+       "core"
+      ],
+      "done": [
+       "main"
+      ],
+      "flow": {
+       "main>core": "go"
+      },
+      "status": {
+       "core": "ok"
+      },
+      "data": {
+       "main": "第 2 個任務",
+       "core": "2 / 2 條",
+       "queue": "0 / 2 個",
+       "extra": "0 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 2，佇列 0"
+      }
+     }
+    },
+    {
+     "title": "第 3 個任務：核心滿了，先排隊",
+     "body": "已經有 <code>corePoolSize</code> 條，偏好把任務排進佇列，而不是新增執行緒。執行緒數停在 2。",
+     "state": {
+      "on": [
+       "queue"
+      ],
+      "done": [
+       "main",
+       "core"
+      ],
+      "flow": {
+       "main>queue": "go"
+      },
+      "data": {
+       "main": "第 3 個任務",
+       "core": "2 / 2 條",
+       "queue": "1 / 2 個",
+       "extra": "0 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 2，佇列 1"
+      }
+     }
+    },
+    {
+     "title": "第 4 個任務：佇列也滿了",
+     "body": "再排一個，佇列放滿 2 個。到這裡為止，池子還是只有 2 條執行緒。",
+     "state": {
+      "on": [
+       "queue"
+      ],
+      "done": [
+       "main",
+       "core"
+      ],
+      "flow": {
+       "main>queue": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "main": "第 4 個任務",
+       "core": "2 / 2 條",
+       "queue": "2 / 2 個",
+       "extra": "0 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 2，佇列 2"
+      }
+     }
+    },
+    {
+     "title": "第 5 個任務：排不進去，才加開執行緒",
+     "body": "佇列排不進去，而執行緒數還沒到 <code>maximumPoolSize</code>（4），新增一條執行緒來做這個任務。",
+     "state": {
+      "on": [
+       "extra"
+      ],
+      "done": [
+       "main",
+       "core",
+       "queue"
+      ],
+      "flow": {
+       "main>extra": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "main": "第 5 個任務",
+       "core": "2 / 2 條",
+       "queue": "2 / 2 個",
+       "extra": "1 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 3，佇列 2"
+      }
+     },
+     "note": {
+      "label": "容易答錯",
+      "text": "常見的誤會是「核心滿了就加到最大，最大滿了才排隊」。實際順序反過來：先排隊，佇列滿了才加到最大。"
+     }
+    },
+    {
+     "title": "第 6 個任務：加到最大 4 條",
+     "body": "佇列還是滿的，再加一條，執行緒數到 4，碰到上限。",
+     "state": {
+      "on": [
+       "extra"
+      ],
+      "done": [
+       "main",
+       "core",
+       "queue"
+      ],
+      "flow": {
+       "main>extra": "go"
+      },
+      "status": {
+       "queue": "bad",
+       "extra": "bad"
+      },
+      "data": {
+       "main": "第 6 個任務",
+       "core": "2 / 2 條",
+       "queue": "2 / 2 個",
+       "extra": "2 / 2 條"
+      },
+      "tags": {
+       "left": "執行緒 4，佇列 2"
+      }
+     }
+    },
+    {
+     "title": "第 7 個任務：什麼都塞不下，被拒絕",
+     "body": "執行緒到最大、佇列也滿，任務交給拒絕策略。沒指定時用 <code>AbortPolicy</code>，丟出 <code>RejectedExecutionException</code>。",
+     "state": {
+      "on": [
+       "reject"
+      ],
+      "done": [
+       "main",
+       "core",
+       "queue",
+       "extra"
+      ],
+      "flow": {
+       "main>reject": "mixed"
+      },
+      "status": {
+       "queue": "bad",
+       "extra": "bad",
+       "reject": "bad"
+      },
+      "data": {
+       "main": "第 7 個任務",
+       "core": "2 / 2 條",
+       "queue": "2 / 2 個",
+       "extra": "2 / 2 條",
+       "reject": "丟出例外"
+      },
+      "tags": {
+       "left": "被拒絕 RejectedExecutionException"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "discard",
+   "title": "佇列滿了：丟後來的，還是丟最舊的",
+   "legend": "照上面 DiscardPolicy 與 DiscardOldestPolicy 的實跑：唯一的執行緒先被占住，佇列放得下 2 個，再依序送 1〜4 號任務。",
+   "nodes": [
+    {
+     "id": "send",
+     "label": "送任務",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "queue",
+     "label": "佇列",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "worker",
+     "label": "執行緒",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "trash",
+     "label": "丟掉",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "send",
+     "queue"
+    ],
+    [
+     "queue",
+     "worker"
+    ],
+    [
+     "queue",
+     "trash"
+    ],
+    [
+     "send",
+     "trash"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "1、2 號排進佇列，佇列滿了",
+     "body": "執行緒被一個卡住的任務占著。1、2 號依序排進佇列，佇列放滿。兩個策略到這裡都一樣。",
+     "state": {
+      "on": [
+       "queue"
+      ],
+      "done": [
+       "send",
+       "worker"
+      ],
+      "flow": {
+       "send>queue": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "1、2 號",
+       "queue": "1、2",
+       "worker": "被占住",
+       "trash": ""
+      },
+      "tags": {
+       "left": "DiscardPolicy"
+      }
+     }
+    },
+    {
+     "title": "DiscardPolicy：3 號直接丟掉",
+     "body": "3 號進來，佇列已滿。<code>DiscardPolicy</code> 把這個無法執行的任務直接丟掉，不丟例外、不通知。<a class=\"fixsrc\" href=\"https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "trash"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "worker"
+      ],
+      "flow": {
+       "send>trash": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "3 號",
+       "queue": "1、2",
+       "worker": "被占住",
+       "trash": "3"
+      },
+      "tags": {
+       "left": "DiscardPolicy"
+      }
+     }
+    },
+    {
+     "title": "DiscardPolicy：4 號也丟掉",
+     "body": "4 號一樣塞不下，一樣丟掉。佇列裡還是最早到的 1、2。",
+     "state": {
+      "on": [
+       "trash"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "worker"
+      ],
+      "flow": {
+       "send>trash": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "4 號",
+       "queue": "1、2",
+       "worker": "被占住",
+       "trash": "3、4"
+      },
+      "tags": {
+       "left": "DiscardPolicy"
+      }
+     }
+    },
+    {
+     "title": "放開執行緒：實際執行了 1、2",
+     "body": "占住執行緒的任務結束後，佇列裡的 1、2 輪流被執行。實跑印出「DiscardPolicy 實際執行了：[1, 2]」：後到的 3、4 不見了。",
+     "state": {
+      "on": [
+       "worker"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "trash"
+      ],
+      "flow": {
+       "queue>worker": "go"
+      },
+      "status": {
+       "worker": "ok"
+      },
+      "data": {
+       "send": "",
+       "queue": "空",
+       "worker": "執行 1、2",
+       "trash": "3、4"
+      },
+      "tags": {
+       "left": "DiscardPolicy",
+       "right": "執行了 [1, 2]"
+      }
+     }
+    },
+    {
+     "title": "換 DiscardOldestPolicy：一樣先排 1、2",
+     "body": "同樣的實驗重來一次，換成 <code>DiscardOldestPolicy</code>。1、2 號排進佇列，佇列滿了。",
+     "state": {
+      "on": [
+       "queue"
+      ],
+      "done": [
+       "send",
+       "worker"
+      ],
+      "flow": {
+       "send>queue": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "1、2 號",
+       "queue": "1、2",
+       "worker": "被占住",
+       "trash": ""
+      },
+      "tags": {
+       "left": "DiscardOldestPolicy"
+      }
+     }
+    },
+    {
+     "title": "3 號進來：擠掉佇列最前面的 1",
+     "body": "<code>DiscardOldestPolicy</code> 丟掉佇列最前面、也就是最舊的那個任務，再重試送進來的這個。1 號被擠掉。",
+     "state": {
+      "on": [
+       "trash"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "worker"
+      ],
+      "flow": {
+       "queue>trash": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "3 號",
+       "queue": "2、3",
+       "worker": "被占住",
+       "trash": "1"
+      },
+      "tags": {
+       "left": "DiscardOldestPolicy"
+      }
+     }
+    },
+    {
+     "title": "4 號進來：再擠掉 2",
+     "body": "4 號進來，佇列最前面是 2，丟掉它，4 排進去。佇列剩下最新的 3、4。",
+     "state": {
+      "on": [
+       "trash"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "worker"
+      ],
+      "flow": {
+       "queue>trash": "go"
+      },
+      "status": {
+       "queue": "bad"
+      },
+      "data": {
+       "send": "4 號",
+       "queue": "3、4",
+       "worker": "被占住",
+       "trash": "1、2"
+      },
+      "tags": {
+       "left": "DiscardOldestPolicy"
+      }
+     }
+    },
+    {
+     "title": "放開執行緒：實際執行了 3、4",
+     "body": "實跑印出「DiscardOldestPolicy 實際執行了：[3, 4]」。兩個策略都無聲丟掉任務，差在丟後來的還是丟最舊的；任務少一個就出事的地方兩個都不能用。",
+     "state": {
+      "on": [
+       "worker"
+      ],
+      "done": [
+       "send",
+       "queue",
+       "trash"
+      ],
+      "flow": {
+       "queue>worker": "go"
+      },
+      "status": {
+       "worker": "ok"
+      },
+      "data": {
+       "send": "",
+       "queue": "空",
+       "worker": "執行 3、4",
+       "trash": "1、2"
+      },
+      "tags": {
+       "left": "DiscardOldestPolicy",
+       "right": "執行了 [3, 4]"
+      }
+     },
+     "note": {
+      "label": "這個策略很少能接受",
+      "text": "API 文件對 <code>DiscardOldestPolicy</code> 的說明是：很少是可以接受的選擇。DiscardPolicy 也只為從不依賴任務完成的少數情況設計。<a class=\"fixsrc\" href=\"https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,383 @@
+{
+ "scenes": [
+  {
+   "id": "lost-update",
+   "title": "兩個人同時買，庫存只少 1",
+   "legend": "庫存 100，兩條執行緒各執行一次 stock--。格子裡是各自手上的值。",
+   "nodes": [
+    {
+     "id": "t1",
+     "label": "執行緒 1"
+    },
+    {
+     "id": "stock",
+     "label": "stock"
+    },
+    {
+     "id": "t2",
+     "label": "執行緒 2"
+    }
+   ],
+   "links": [
+    [
+     "t1",
+     "stock"
+    ],
+    [
+     "stock",
+     "t2"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "庫存 100，兩個人同時按下購買",
+     "body": "兩條執行緒都要執行 <code>stock--</code>。它看起來是一個動作，其實是讀取、計算、寫回三步。",
+     "state": {
+      "on": [
+       "stock"
+      ],
+      "data": {
+       "stock": "100"
+      },
+      "tags": {
+       "right": "預期結果：98"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 讀到 100",
+     "body": "第一步：執行緒 1 把 <code>stock</code> 的值讀進來，手上是 100，接著要算 100 − 1。",
+     "state": {
+      "on": [
+       "t1"
+      ],
+      "flow": {
+       "stock>t1": "go"
+      },
+      "data": {
+       "stock": "100",
+       "t1": "讀到 100"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 還在處理，執行緒 2 也讀到 100",
+     "body": "執行緒 1 還沒寫回，<code>stock</code> 仍然是 100。執行緒 2 這時讀進來，手上也是 100。兩條執行緒都拿著同一個舊值往下算。",
+     "state": {
+      "on": [
+       "t2"
+      ],
+      "done": [
+       "t1"
+      ],
+      "flow": {
+       "stock>t2": "go"
+      },
+      "data": {
+       "stock": "100",
+       "t1": "算出 99",
+       "t2": "讀到 100"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 寫回 99",
+     "body": "執行緒 1 把算出來的 99 寫回 <code>stock</code>。",
+     "state": {
+      "on": [
+       "stock"
+      ],
+      "done": [
+       "t1",
+       "t2"
+      ],
+      "flow": {
+       "t1>stock": "go"
+      },
+      "data": {
+       "stock": "99",
+       "t1": "寫回 99",
+       "t2": "算出 99"
+      }
+     }
+    },
+    {
+     "title": "執行緒 2 也寫回 99：一次購買不見了",
+     "body": "執行緒 2 用的是舊的 100，算出來也是 99，寫回去蓋掉了執行緒 1 的結果。兩個人都買到了，庫存只少 1，這就是<b>遺失更新</b>。",
+     "state": {
+      "on": [
+       "stock"
+      ],
+      "done": [
+       "t1",
+       "t2"
+      ],
+      "flow": {
+       "t2>stock": "go"
+      },
+      "status": {
+       "stock": "bad"
+      },
+      "data": {
+       "stock": "99",
+       "t1": "寫回 99",
+       "t2": "寫回 99"
+      },
+      "tags": {
+       "left": "預期 98",
+       "right": "實際 99"
+      }
+     },
+     "note": {
+      "label": "怎麼避免",
+      "text": "問題出在讀取到寫回之間被別人插進來。下一段的 <code>synchronized</code> 把這三步鎖成一組，執行緒 2 要等執行緒 1 寫回 99 才讀得到值，結果就是 98。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "deadlock",
+   "title": "拿鎖順序相反，兩條執行緒互等",
+   "legend": "執行緒 1 跑 transferAtoB（先 lock1 再 lock2），執行緒 2 跑 transferBtoA（先 lock2 再 lock1）。",
+   "nodes": [
+    {
+     "id": "t1",
+     "label": "執行緒 1",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "l1",
+     "label": "lock1",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "l2",
+     "label": "lock2",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "t2",
+     "label": "執行緒 2",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "t1",
+     "l1"
+    ],
+    [
+     "t1",
+     "l2"
+    ],
+    [
+     "l1",
+     "t2"
+    ],
+    [
+     "l2",
+     "t2"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "兩把鎖都還空著",
+     "body": "兩個轉帳方法同時開始跑。<code>transferAtoB</code> 先拿 <code>lock1</code> 再拿 <code>lock2</code>；<code>transferBtoA</code> 的順序剛好相反。",
+     "state": {
+      "data": {
+       "l1": "空",
+       "l2": "空"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 拿到 lock1",
+     "body": "執行緒 1 進入 <code>synchronized (lock1)</code>，手上握著 <code>lock1</code>。",
+     "state": {
+      "on": [
+       "t1"
+      ],
+      "flow": {
+       "t1>l1": "go"
+      },
+      "data": {
+       "t1": "握 lock1",
+       "l1": "被 1 握著",
+       "l2": "空"
+      }
+     }
+    },
+    {
+     "title": "執行緒 2 拿到 lock2",
+     "body": "幾乎同時，執行緒 2 進入 <code>synchronized (lock2)</code>，手上握著 <code>lock2</code>。",
+     "state": {
+      "on": [
+       "t2"
+      ],
+      "done": [
+       "t1"
+      ],
+      "flow": {
+       "t2>l2": "go"
+      },
+      "data": {
+       "t1": "握 lock1",
+       "t2": "握 lock2",
+       "l1": "被 1 握著",
+       "l2": "被 2 握著"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 要 lock2：被擋住",
+     "body": "執行緒 1 接著要進 <code>synchronized (lock2)</code>，但 <code>lock2</code> 在執行緒 2 手上，只能等。它手上的 <code>lock1</code> 不會放。",
+     "state": {
+      "on": [
+       "t1"
+      ],
+      "done": [
+       "t2"
+      ],
+      "flow": {
+       "t1>l2": "mixed"
+      },
+      "drops": {
+       "t1>l2": "被 2 握著"
+      },
+      "data": {
+       "t1": "等 lock2",
+       "t2": "握 lock2",
+       "l1": "被 1 握著",
+       "l2": "被 2 握著"
+      }
+     }
+    },
+    {
+     "title": "執行緒 2 要 lock1：也被擋住",
+     "body": "執行緒 2 要 <code>lock1</code>，它在執行緒 1 手上。現在 1 等 2、2 等 1，繞成一圈，誰都不會先放手，兩條執行緒永遠停在這裡。",
+     "state": {
+      "on": [
+       "t2"
+      ],
+      "flow": {
+       "t2>l1": "mixed"
+      },
+      "drops": {
+       "t2>l1": "被 1 握著"
+      },
+      "status": {
+       "t1": "bad",
+       "t2": "bad"
+      },
+      "data": {
+       "t1": "等 lock2",
+       "t2": "等 lock1",
+       "l1": "被 1 握著",
+       "l2": "被 2 握著"
+      },
+      "tags": {
+       "left": "死結"
+      }
+     }
+    },
+    {
+     "title": "四個條件全部成立",
+     "body": "鎖一次只能給一條執行緒（互斥）；兩條都握著一把又在等另一把（持有並等待）；<code>synchronized</code> 的鎖不能被搶走（不可搶占）；1 等 2、2 等 1（循環等待）。",
+     "state": {
+      "status": {
+       "t1": "bad",
+       "t2": "bad"
+      },
+      "data": {
+       "t1": "等 lock2",
+       "t2": "等 lock1",
+       "l1": "被 1 握著",
+       "l2": "被 2 握著"
+      },
+      "tags": {
+       "left": "死結"
+      }
+     },
+     "note": {
+      "label": "怎麼解",
+      "text": "四個條件拆掉任何一個就不會死結。最常拆的是循環等待：所有程式照同一個順序拿鎖。"
+     }
+    },
+    {
+     "title": "改成同一個順序：都先拿 lock1",
+     "body": "兩個方法都改成先拿 <code>lock1</code> 再拿 <code>lock2</code>。執行緒 1 先拿到 <code>lock1</code>；執行緒 2 要 <code>lock1</code> 被擋住，但它手上什麼都沒握，不會擋到別人。",
+     "state": {
+      "on": [
+       "t2"
+      ],
+      "done": [
+       "t1"
+      ],
+      "flow": {
+       "t2>l1": "mixed"
+      },
+      "drops": {
+       "t2>l1": "被 1 握著"
+      },
+      "data": {
+       "t1": "握 lock1",
+       "t2": "等 lock1",
+       "l1": "被 1 握著",
+       "l2": "空"
+      }
+     }
+    },
+    {
+     "title": "執行緒 1 拿到 lock2，做完放開兩把",
+     "body": "<code>lock2</code> 沒人握，執行緒 1 順利拿到，做完轉帳離開兩層同步區段，兩把鎖都放開。",
+     "state": {
+      "on": [
+       "t1"
+      ],
+      "flow": {
+       "t1>l2": "go"
+      },
+      "status": {
+       "t1": "ok"
+      },
+      "data": {
+       "t1": "做完放開",
+       "t2": "等 lock1",
+       "l1": "空",
+       "l2": "空"
+      }
+     }
+    },
+    {
+     "title": "執行緒 2 接著拿到兩把鎖",
+     "body": "執行緒 2 拿到 <code>lock1</code>，再拿 <code>lock2</code>，做完自己的轉帳。兩條執行緒排成先後，沒有循環等待。",
+     "state": {
+      "on": [
+       "t2"
+      ],
+      "done": [
+       "t1"
+      ],
+      "flow": {
+       "t2>l1": "go"
+      },
+      "status": {
+       "t1": "ok",
+       "t2": "ok"
+      },
+      "data": {
+       "t1": "做完",
+       "t2": "握 lock1",
+       "l1": "被 2 握著",
+       "l2": "空"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
