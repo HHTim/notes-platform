@@ -117,7 +117,7 @@
     },
     {
      "title": "依名稱載入帳號",
-     "body": "認證管理透過 <code>UserDetailsService</code> 依使用者名稱查出帳號，拿到 <code>UserDetails</code>：帳號、密碼雜湊值與權限。",
+     "body": "認證管理把帳密交給 <code>DaoAuthenticationProvider</code>，它透過 <code>UserDetailsService</code> 依使用者名稱查出帳號，拿到 <code>UserDetails</code>：帳號、密碼雜湊值與權限。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/dao-authentication-provider.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
      "state": {
       "on": [
        "uds"
@@ -141,7 +141,7 @@
     },
     {
      "title": "用密碼編碼器比對",
-     "body": "帳號資料裡存的是單向雜湊結果，不是明文。密碼編碼器（<code>PasswordEncoder</code>）拿送來的密碼跟雜湊值比對，相符才算通過。",
+     "body": "帳號資料裡存的是單向雜湊結果，不是明文。<code>DaoAuthenticationProvider</code> 再用密碼編碼器（<code>PasswordEncoder</code>）拿送來的密碼跟雜湊值比對，相符才算通過。",
      "state": {
       "on": [
        "enc"
@@ -294,7 +294,7 @@
   {
    "id": "authz",
    "title": "登入之後，每個請求怎麼過授權",
-   "legend": "規則照上面的 HttpSecurity 設定；alice 只有 USER 角色，路徑與帳號是示意用。",
+   "legend": "規則照上面的 HttpSecurity 設定，另外假設開了表單登入或 HTTP Basic；alice 只有 USER 角色，路徑與帳號是示意用。",
    "nodes": [
     {
      "id": "req",
@@ -303,31 +303,39 @@
      "col": 0
     },
     {
-     "id": "load",
-     "label": "讀出身分",
-     "row": 0,
-     "col": 1
-    },
-    {
      "id": "authz",
      "label": "授權判斷",
      "row": 0,
-     "col": 2
+     "col": 1
     },
     {
      "id": "ctl",
      "label": "Controller",
      "row": 0,
-     "col": 3
+     "col": 2
+    },
+    {
+     "id": "load",
+     "label": "讀出身分",
+     "row": 1,
+     "col": 0
     },
     {
      "id": "ex",
      "label": "例外轉換",
      "row": 1,
-     "col": 2
+     "col": 1
     }
    ],
    "links": [
+    [
+     "req",
+     "authz"
+    ],
+    [
+     "authz",
+     "ctl"
+    ],
     [
      "req",
      "load"
@@ -338,14 +346,6 @@
     ],
     [
      "authz",
-     "ctl"
-    ],
-    [
-     "authz",
-     "ex"
-    ],
-    [
-     "req",
      "ex"
     ]
    ],
@@ -359,22 +359,20 @@
       ],
       "done": [
        "req",
-       "load",
        "authz"
       ],
       "off": [
+       "load",
        "ex"
       ],
       "flow": {
-       "req>load": "go",
-       "load>authz": "go",
+       "req>authz": "go",
        "authz>ctl": "go"
       },
       "status": {
        "ctl": "ok"
       },
       "data": {
-       "load": "不讀 Session",
        "authz": "permitAll"
       },
       "tags": {
@@ -486,7 +484,7 @@
       ],
       "flow": {
        "authz>ex": "go",
-       "req>ex": "back"
+       "req>authz": "back"
       },
       "status": {
        "authz": "bad"
@@ -537,7 +535,7 @@
      "body": "這次使用者還沒認證，例外轉換改走「開始認證」：清掉安全內容，交給 <code>AuthenticationEntryPoint</code> 向用戶端要憑證。表單登入是導向登入頁；HTTP Basic 則回 <code>401</code> 並帶 <code>WWW-Authenticate</code> 標頭。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter\" target=\"_blank\" rel=\"noopener\">出處</a>",
      "note": {
       "label": "401 與 403",
-      "text": "還沒認證（不知道是誰）走 <code>AuthenticationEntryPoint</code>；認證過但權限不足走 <code>AccessDeniedHandler</code>。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/basic.html\" target=\"_blank\" rel=\"noopener\">HTTP Basic</a>"
+      "text": "還沒認證（不知道是誰）走 <code>AuthenticationEntryPoint</code>；認證過但權限不足走 <code>AccessDeniedHandler</code>。表單登入與 HTTP Basic 都沒開、也沒自己指定 <code>AuthenticationEntryPoint</code> 時，預設用 <code>Http403ForbiddenEntryPoint</code>，還沒認證也回 403。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/basic.html\" target=\"_blank\" rel=\"noopener\">HTTP Basic</a><a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.html\" target=\"_blank\" rel=\"noopener\">ExceptionHandlingConfigurer</a>"
      },
      "state": {
       "on": [
@@ -553,7 +551,7 @@
       ],
       "flow": {
        "authz>ex": "go",
-       "req>ex": "back"
+       "req>authz": "back"
       },
       "status": {
        "authz": "bad"
