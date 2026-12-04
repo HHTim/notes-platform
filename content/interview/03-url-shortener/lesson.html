@@ -44,13 +44,7 @@ UPDATE leaf_alloc SET max_id = max_id + step WHERE biz_tag = 'url_short'</code><
     <p class="era">雙 BUFFER</p>
     <h3 class="head">目前號段用完之前，先預載下一段</h3>
     <p><strong>一句話定義：</strong><mark class="fixnote" tabindex="0" data-note="原筆記標題寫「雙 Buffet 優化」——Buffet 是自助餐，正確名稱是 Buffer（緩衝區），查證後更正">雙 Buffer（雙緩衝區）</mark><a class="fixsrc" href="https://tech.meituan.com/2017/04/21/mt-leaf.html" target="_blank" rel="noopener">出處</a>是一邊用目前的號段，一邊在背景預載下一段，把「跑資料庫拿新號段」的延遲藏起來。</p>
-    <pre><code>Buffer A：正在發號
-    │ 消耗到門檻（Leaf 的做法：發出 10% 就開始）
-    ├──────────────→ 背景執行緒去資料庫分配 Buffer B
-    │
-    └─ A 用完，原子切換到 B
-                         │
-                         └─ 換 B 發號，再預載下一段</code></pre>
+    <div class="scene" data-scene="buffer"></div>
     <p>沒有雙 Buffer 時，號段用完的那一瞬間所有執行緒都在等資料庫，延遲會突然拉尖；預載把這個尖峰抹平。<mark class="fixnote" tabindex="0" data-note="原筆記寫「用到 80% 時背景預載 Buffer B」，查證後更正">Leaf 的門檻是號段已下發 10% 就啟動背景預載——趁早預載，不是等到 80%</mark><a class="fixsrc" href="https://tech.meituan.com/2017/04/21/mt-leaf.html" target="_blank" rel="noopener">出處</a>。</p>
 <p>號段長度也不是固定的：Leaf 會依消耗速度動態調整——上一段用不到 15 分鐘就用完，下一段長度加倍；超過 30 分鐘才用完，就減半<a class="fixsrc" href="https://tech.meituan.com/2019/03/07/open-source-project-leaf.html" target="_blank" rel="noopener">Leaf 2019</a>。</p>
 <p>切換時要防多執行緒重複載入，也要處理預載失敗、目前號段耗盡、資料庫短暫不可用這幾種情況。</p>

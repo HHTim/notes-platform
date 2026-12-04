@@ -1,0 +1,212 @@
+{
+ "scenes": [
+  {
+   "id": "pool",
+   "title": "任務進來，執行緒池怎麼處理",
+   "legend": "示意用設定：corePoolSize 2、maximumPoolSize 4、佇列容量 2；假設任務都還沒跑完。",
+   "nodes": [
+    {
+     "id": "sub",
+     "label": "提交任務"
+    },
+    {
+     "id": "core",
+     "label": "核心執行緒"
+    },
+    {
+     "id": "queue",
+     "label": "佇列"
+    },
+    {
+     "id": "extra",
+     "label": "加開執行緒"
+    },
+    {
+     "id": "rej",
+     "label": "拒絕"
+    }
+   ],
+   "links": [
+    [
+     "sub",
+     "core"
+    ],
+    [
+     "core",
+     "queue"
+    ],
+    [
+     "queue",
+     "extra"
+    ],
+    [
+     "extra",
+     "rej"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "池子剛建好，一條執行緒都沒有",
+     "body": "預設連核心執行緒都要等任務進來才建立；要先開好可以呼叫 <code>prestartAllCoreThreads()</code>。<a class=\"fixsrc\" href=\"https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "sub"
+      ],
+      "data": {
+       "core": "0 / 2",
+       "queue": "0 / 2",
+       "extra": "0 / 2"
+      }
+     }
+    },
+    {
+     "title": "任務 1、2：核心沒滿，開新執行緒",
+     "body": "少於 <code>corePoolSize</code> 時一律新開執行緒、不排隊；就算已經有執行緒閒著也照開。",
+     "state": {
+      "done": [
+       "sub"
+      ],
+      "on": [
+       "core"
+      ],
+      "flow": {
+       "sub>core": "go"
+      },
+      "data": {
+       "core": "2 / 2",
+       "queue": "0 / 2",
+       "extra": "0 / 2"
+      }
+     }
+    },
+    {
+     "title": "任務 3、4：核心滿了，先排隊",
+     "body": "已達 <code>corePoolSize</code>，一律先排進佇列，不新開執行緒。答成「先加到最大再排隊」是反的。",
+     "state": {
+      "done": [
+       "sub",
+       "core"
+      ],
+      "on": [
+       "queue"
+      ],
+      "flow": {
+       "core>queue": "go"
+      },
+      "data": {
+       "core": "2 / 2",
+       "queue": "2 / 2",
+       "extra": "0 / 2"
+      }
+     }
+    },
+    {
+     "title": "任務 5、6：佇列滿了，才加開執行緒",
+     "body": "排不進佇列，才新開執行緒，最多開到 <code>maximumPoolSize</code>。",
+     "state": {
+      "done": [
+       "sub",
+       "core",
+       "queue"
+      ],
+      "on": [
+       "extra"
+      ],
+      "flow": {
+       "queue>extra": "go"
+      },
+      "data": {
+       "core": "2 / 2",
+       "queue": "2 / 2",
+       "extra": "2 / 2"
+      },
+      "tags": {
+       "right": "執行緒 4 / 4"
+      }
+     }
+    },
+    {
+     "title": "任務 7：最大也滿了，拒絕",
+     "body": "再開就超過 <code>maximumPoolSize</code>，任務交給拒絕處理器。預設 <code>AbortPolicy</code> 丟出 <code>RejectedExecutionException</code>。",
+     "note": {
+      "label": "批次工作常改",
+      "text": "<code>CallerRunsPolicy</code>：由呼叫 <code>execute</code> 的執行緒自己跑這個任務，呼叫端被拖慢，提交速度自然降下來。"
+     },
+     "state": {
+      "done": [
+       "sub",
+       "core",
+       "queue",
+       "extra"
+      ],
+      "on": [
+       "rej"
+      ],
+      "status": {
+       "rej": "bad"
+      },
+      "flow": {
+       "extra>rej": "go"
+      },
+      "data": {
+       "core": "2 / 2",
+       "queue": "2 / 2",
+       "extra": "2 / 2",
+       "rej": "AbortPolicy"
+      },
+      "tags": {
+       "right": "執行緒 4 / 4"
+      }
+     }
+    },
+    {
+     "title": "閒下來：多開的兩條過一陣子就結束",
+     "body": "任務跑完、佇列清空後，超過核心數的閒置執行緒最多等 <code>keepAliveTime</code> 就結束；核心的兩條即使閒著也留著。",
+     "state": {
+      "done": [
+       "core"
+      ],
+      "on": [
+       "extra"
+      ],
+      "data": {
+       "core": "2 / 2",
+       "queue": "0 / 2",
+       "extra": "0 / 2"
+      },
+      "tags": {
+       "right": "執行緒 2 / 4"
+      }
+     }
+    },
+    {
+     "title": "換成無界佇列：最大值沒有作用",
+     "body": "沒給容量的 <code>LinkedBlockingQueue</code> 永遠排得進去，所以永遠不會建立超過 <code>corePoolSize</code> 的執行緒，<code>maximumPoolSize</code> 沒有作用，佇列卻可能無上限成長。<code>newFixedThreadPool</code> 用的就是這種佇列，任務湧入時會吃光堆。",
+     "state": {
+      "done": [
+       "sub",
+       "core"
+      ],
+      "on": [
+       "queue"
+      ],
+      "off": [
+       "extra",
+       "rej"
+      ],
+      "status": {
+       "queue": "bad"
+      },
+      "flow": {
+       "core>queue": "go"
+      },
+      "data": {
+       "core": "2 / 2",
+       "queue": "無上限"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

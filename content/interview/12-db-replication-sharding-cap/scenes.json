@@ -1,0 +1,460 @@
+{
+ "scenes": [
+  {
+   "id": "semisync",
+   "title": "一筆交易走半同步複寫",
+   "legend": "等待點是預設的 AFTER_SYNC；格子寬度不代表花多久。",
+   "nodes": [
+    {
+     "id": "cli",
+     "label": "用戶端"
+    },
+    {
+     "id": "src",
+     "label": "主庫"
+    },
+    {
+     "id": "recv",
+     "label": "複本接收"
+    },
+    {
+     "id": "relay",
+     "label": "中繼日誌"
+    },
+    {
+     "id": "apply",
+     "label": "複本套用"
+    }
+   ],
+   "links": [
+    [
+     "cli",
+     "src"
+    ],
+    [
+     "src",
+     "recv"
+    ],
+    [
+     "recv",
+     "relay"
+    ],
+    [
+     "relay",
+     "apply"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "用戶端送出 COMMIT",
+     "body": "主庫開了半同步：這筆交易要等至少一台複本收到，才回覆用戶端。",
+     "state": {
+      "on": [
+       "src"
+      ],
+      "done": [
+       "cli"
+      ],
+      "flow": {
+       "cli>src": "go"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "先寫進 binlog，還不提交",
+     "body": "<code>AFTER_SYNC</code>：binlog 寫進磁碟之後、提交進儲存引擎之前，就停下來等複本。",
+     "state": {
+      "done": [
+       "cli"
+      ],
+      "on": [
+       "src"
+      ],
+      "data": {
+       "src": "binlog ✓"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "Binlog Dump 執行緒把這筆送出去",
+     "body": "複本連上來時，主庫替它開一條 <code>Binlog Dump</code> 執行緒送 binlog；複本這邊由接收執行緒收下。",
+     "state": {
+      "done": [
+       "cli",
+       "src"
+      ],
+      "on": [
+       "recv"
+      ],
+      "flow": {
+       "src>recv": "go"
+      },
+      "data": {
+       "src": "binlog ✓"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "寫進中繼日誌",
+     "body": "接收執行緒把收到的內容寫進本機的中繼日誌，這時還沒執行。",
+     "state": {
+      "done": [
+       "cli",
+       "src",
+       "recv"
+      ],
+      "on": [
+       "relay"
+      ],
+      "flow": {
+       "recv>relay": "go"
+      },
+      "data": {
+       "src": "binlog ✓",
+       "relay": "這筆交易"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "複本回覆：收到了",
+     "body": "寫進日誌就回覆主庫。半同步只要求收到，不要求複本已經執行完。",
+     "state": {
+      "done": [
+       "cli",
+       "relay"
+      ],
+      "on": [
+       "src",
+       "recv"
+      ],
+      "flow": {
+       "src>recv": "back"
+      },
+      "data": {
+       "src": "收到回覆",
+       "relay": "這筆交易"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "主庫提交，回覆用戶端",
+     "body": "收到回覆，主庫才提交、回覆用戶端成功。代價是每筆提交多一趟網路來回。",
+     "note": {
+      "label": "為什麼不會丟",
+      "text": "主庫上已提交的交易都已經寫進複本的中繼日誌，主庫意外當機、由複本接手時不會丟交易。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/replication-options-source.html#sysvar_rpl_semi_sync_source_wait_point\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "done": [
+       "src",
+       "recv",
+       "relay"
+      ],
+      "on": [
+       "cli"
+      ],
+      "status": {
+       "cli": "ok"
+      },
+      "flow": {
+       "cli>src": "back"
+      },
+      "data": {
+       "src": "已提交",
+       "relay": "這筆交易"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "套用執行緒晚一點才執行",
+     "body": "套用執行緒讀中繼日誌、執行這筆交易。8.4 預設多執行緒套用，<code>replica_parallel_workers</code> 預設 4。",
+     "note": {
+      "label": "落後量的是哪一段",
+      "text": "<code>Seconds_Behind_Source</code> 量的是接收與套用之間的落差；網路慢、接收端本身落後時，這欄常顯示 0。"
+     },
+     "state": {
+      "done": [
+       "cli",
+       "src",
+       "recv",
+       "relay"
+      ],
+      "on": [
+       "apply"
+      ],
+      "flow": {
+       "relay>apply": "go"
+      },
+      "data": {
+       "src": "已提交",
+       "apply": "執行交易"
+      },
+      "tags": {
+       "right": "半同步"
+      }
+     }
+    },
+    {
+     "title": "另一條路：10 秒沒有回覆，退回非同步",
+     "body": "<code>rpl_semi_sync_source_timeout</code>（預設 10000 毫秒）內沒有任何複本回覆，主庫退回非同步：寫進自己的 binlog 就回覆用戶端。這時主庫當機，還沒送出去的交易會丟。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/replication-semisync.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "src"
+      ],
+      "on": [
+       "cli"
+      ],
+      "off": [
+       "relay",
+       "apply"
+      ],
+      "status": {
+       "recv": "off"
+      },
+      "flow": {
+       "cli>src": "back"
+      },
+      "data": {
+       "src": "退回非同步"
+      },
+      "tags": {
+       "right": "逾時 10000 毫秒"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rw",
+   "title": "剛寫完讀不到，三種解法",
+   "legend": "GTID 集合照下方實跑（b9e303eb-…:1-8）；複本落後一筆（1-7）是示意用。",
+   "nodes": [
+    {
+     "id": "app",
+     "label": "應用程式",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "src",
+     "label": "主庫",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "rep",
+     "label": "複本",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "app",
+     "src"
+    ],
+    [
+     "app",
+     "rep"
+    ],
+    [
+     "src",
+     "rep"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "轉帳寫進主庫",
+     "body": "寫入一律送主庫。MySQL 不替應用程式分流，哪些送主庫、哪些送複本由應用程式自己決定。",
+     "state": {
+      "done": [
+       "app"
+      ],
+      "on": [
+       "src"
+      ],
+      "flow": {
+       "app>src": "go"
+      },
+      "data": {
+       "src": "…:1-8",
+       "rep": "…:1-7"
+      }
+     }
+    },
+    {
+     "title": "立刻去複本讀：讀到舊的",
+     "body": "預設非同步複寫，這筆還沒套用到複本。使用者刷新頁面，看不到剛才那筆轉帳。",
+     "state": {
+      "done": [
+       "app",
+       "src"
+      ],
+      "on": [
+       "rep"
+      ],
+      "status": {
+       "rep": "bad"
+      },
+      "flow": {
+       "app>rep": "go"
+      },
+      "data": {
+       "src": "…:1-8",
+       "rep": "…:1-7"
+      },
+      "tags": {
+       "right": "複本還差一筆"
+      }
+     }
+    },
+    {
+     "title": "解法一：關鍵讀走主庫",
+     "body": "必須看到自己剛寫的結果的查詢（餘額、交易明細）固定送主庫，月報表、歷史查詢才走複本。最簡單，但主庫的讀取壓力減不掉多少。",
+     "state": {
+      "done": [
+       "app"
+      ],
+      "on": [
+       "src"
+      ],
+      "off": [
+       "rep"
+      ],
+      "flow": {
+       "app>src": "go"
+      },
+      "data": {
+       "src": "餘額、明細"
+      }
+     }
+    },
+    {
+     "title": "解法二：讀自己的寫",
+     "body": "寫入成功後幾秒內，同一位使用者的讀取都導回主庫，過了再放回複本。這是常見做法、不是官方規範，門檻用實測的複寫延遲來定。",
+     "state": {
+      "done": [
+       "app"
+      ],
+      "on": [
+       "src"
+      ],
+      "flow": {
+       "app>src": "go"
+      },
+      "data": {
+       "src": "…:1-8",
+       "rep": "…:1-7"
+      },
+      "tags": {
+       "right": "寫入後幾秒內 → 主庫"
+      }
+     }
+    },
+    {
+     "title": "解法三：寫完先拿 GTID 集合",
+     "body": "寫入後在主庫查 <code>SELECT @@gtid_executed</code>，實跑拿到 <code>b9e303eb-...:1-8</code>：到這筆為止，主庫執行過的所有交易。",
+     "state": {
+      "done": [
+       "src"
+      ],
+      "on": [
+       "app"
+      ],
+      "flow": {
+       "app>src": "back"
+      },
+      "data": {
+       "app": "…:1-8",
+       "src": "…:1-8",
+       "rep": "…:1-7"
+      }
+     }
+    },
+    {
+     "title": "在複本等它追上",
+     "body": "到複本呼叫 <code>WAIT_FOR_EXECUTED_GTID_SET('…:1-8', 1)</code>，最多等 1 秒。複本套用完集合裡所有交易，函式才回傳 0。",
+     "state": {
+      "done": [
+       "app",
+       "src"
+      ],
+      "on": [
+       "rep"
+      ],
+      "flow": {
+       "src>rep": "go"
+      },
+      "data": {
+       "app": "…:1-8",
+       "src": "…:1-8",
+       "rep": "…:1-8"
+      }
+     }
+    },
+    {
+     "title": "回傳 0：就在這台複本讀",
+     "body": "實跑回傳 0，等到了。這時在這台複本讀，一定看得到剛才那筆轉帳。",
+     "state": {
+      "done": [
+       "app",
+       "src"
+      ],
+      "on": [
+       "rep"
+      ],
+      "status": {
+       "rep": "ok"
+      },
+      "flow": {
+       "app>rep": "go"
+      },
+      "data": {
+       "src": "…:1-8",
+       "rep": "…:1-8"
+      }
+     }
+    },
+    {
+     "title": "另一條路：逾時回傳 1，改走主庫",
+     "body": "1 秒內複本沒追上，函式回傳 1。這次讀取改送主庫。<a class=\"fixsrc\" href=\"https://dev.mysql.com/doc/refman/8.4/en/gtid-functions.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "app"
+      ],
+      "on": [
+       "src"
+      ],
+      "status": {
+       "rep": "off"
+      },
+      "flow": {
+       "app>src": "go"
+      },
+      "data": {
+       "src": "…:1-8",
+       "rep": "…:1-7"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

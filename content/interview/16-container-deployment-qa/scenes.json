@@ -1,0 +1,241 @@
+{
+ "scenes": [
+  {
+   "id": "rollout",
+   "title": "滾動更新：先多開、就緒了再縮舊的",
+   "legend": "照上方 replicas 10、maxSurge 25%、maxUnavailable 0；一次換 3 個是示意，實際由控制器依就緒的數量逐步調整。",
+   "nodes": [
+    {
+     "id": "dep",
+     "label": "Deployment",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "old",
+     "label": "舊版 Pod",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "new",
+     "label": "新版 Pod",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "svc",
+     "label": "Service",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "dep",
+     "old"
+    ],
+    [
+     "dep",
+     "new"
+    ],
+    [
+     "old",
+     "svc"
+    ],
+    [
+     "new",
+     "svc"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "改了映像檔：觸發滾動更新",
+     "body": "只有 Pod 範本（<code>.spec.template</code>）變了才觸發，調副本數不會。Deployment 開一個新的 ReplicaSet（維持一組數量穩定的 Pod）來管新版。",
+     "state": {
+      "on": [
+       "dep"
+      ],
+      "data": {
+       "dep": "image v2",
+       "old": "10 個",
+       "new": "0 個"
+      },
+      "tags": {
+       "left": "總數 10",
+       "right": "可服務 10"
+      }
+     }
+    },
+    {
+     "title": "先多開 3 個新版",
+     "body": "<code>maxSurge</code> 25%：10 × 25% = 2.5，無條件進位成 3，最多比期望數多 3 個。<code>maxUnavailable</code> 是 0，舊版一個都還不能砍。",
+     "state": {
+      "done": [
+       "dep"
+      ],
+      "on": [
+       "new"
+      ],
+      "flow": {
+       "dep>new": "go"
+      },
+      "data": {
+       "old": "10 個",
+       "new": "3 個啟動"
+      },
+      "tags": {
+       "left": "總數 13",
+       "right": "可服務 10"
+      }
+     }
+    },
+    {
+     "title": "新版通過就緒探針，開始收流量",
+     "body": "就緒探針通過，新版 Pod 的 IP 才出現在 Service 背後的 EndpointSlice，開始分到流量。",
+     "state": {
+      "done": [
+       "dep"
+      ],
+      "on": [
+       "new",
+       "svc"
+      ],
+      "flow": {
+       "new>svc": "go"
+      },
+      "data": {
+       "old": "10 個",
+       "new": "3 個就緒"
+      },
+      "tags": {
+       "left": "總數 13",
+       "right": "可服務 13"
+      }
+     }
+    },
+    {
+     "title": "舊版縮 3 個",
+     "body": "新版有 3 個可用了，舊的 ReplicaSet 才縮 3 個。可服務的數量全程不少於 10。",
+     "state": {
+      "done": [
+       "dep",
+       "new",
+       "svc"
+      ],
+      "on": [
+       "old"
+      ],
+      "flow": {
+       "dep>old": "go"
+      },
+      "data": {
+       "old": "7 個",
+       "new": "3 個就緒"
+      },
+      "tags": {
+       "left": "總數 10",
+       "right": "可服務 10"
+      }
+     }
+    },
+    {
+     "title": "重複到換完",
+     "body": "多開、等就緒、縮舊的，一輪一輪做到新版 10 個、舊版 0 個。舊的 ReplicaSet 縮到 0 但留著，<code>revisionHistoryLimit</code> 預設留 10 版。",
+     "state": {
+      "done": [
+       "dep",
+       "old"
+      ],
+      "on": [
+       "new",
+       "svc"
+      ],
+      "off": [
+       "old"
+      ],
+      "status": {
+       "new": "ok"
+      },
+      "flow": {
+       "new>svc": "go"
+      },
+      "data": {
+       "old": "0 個",
+       "new": "10 個"
+      },
+      "tags": {
+       "left": "總數 10",
+       "right": "可服務 10"
+      }
+     }
+    },
+    {
+     "title": "另一條路：新版一直沒就緒",
+     "body": "回到剛多開 3 個那一步。新版的就緒探針一直失敗，Pod 不會加進 EndpointSlice；<code>maxUnavailable</code> 是 0，舊版也不會縮，流量全部還在舊版。",
+     "note": {
+      "label": "卡住會怎樣",
+      "text": "超過 <code>progressDeadlineSeconds</code>（預設 600 秒），Deployment 的狀態回報 <code>ProgressDeadlineExceeded</code>；除此之外 Kubernetes 不採取任何動作，不會自己回退。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/workloads/controllers/deployment/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "done": [
+       "dep"
+      ],
+      "on": [
+       "old",
+       "svc"
+      ],
+      "status": {
+       "new": "bad"
+      },
+      "flow": {
+       "old>svc": "go"
+      },
+      "data": {
+       "old": "10 個",
+       "new": "3 個沒就緒"
+      },
+      "tags": {
+       "left": "總數 13",
+       "right": "可服務 10（全是 v1）"
+      }
+     }
+    },
+    {
+     "title": "kubectl rollout undo：回上一版",
+     "body": "<code>kubectl rollout undo deployment/core-banking</code> 回上一版，新版縮回 0、舊版維持 10 個。",
+     "note": {
+      "label": "別忘了 Git",
+      "text": "undo 只改叢集上的 Deployment。設定檔放在 Git 的團隊要連設定檔一起還原，不然下次 apply 又把新版帶回來。"
+     },
+     "state": {
+      "done": [
+       "dep",
+       "svc"
+      ],
+      "on": [
+       "old"
+      ],
+      "off": [
+       "new"
+      ],
+      "status": {
+       "old": "ok"
+      },
+      "flow": {
+       "dep>new": "go"
+      },
+      "data": {
+       "old": "10 個",
+       "new": "0 個"
+      },
+      "tags": {
+       "left": "總數 10",
+       "right": "可服務 10"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

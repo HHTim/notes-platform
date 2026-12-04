@@ -1,0 +1,242 @@
+{
+ "scenes": [
+  {
+   "id": "breaker",
+   "title": "斷路器的三個狀態",
+   "legend": "參數照本節 application.yml 的 coreBanking 設定；失敗次數是示意用。",
+   "nodes": [
+    {
+     "id": "api",
+     "label": "查餘額",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "cb",
+     "label": "斷路器",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "core",
+     "label": "核心帳務",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "fb",
+     "label": "快取的餘額",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "api",
+     "cb"
+    ],
+    [
+     "cb",
+     "core"
+    ],
+    [
+     "cb",
+     "fb"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "CLOSED：照常送出，結果記進視窗",
+     "body": "斷路器關著時呼叫照常送給核心帳務，每次的結果記進滑動視窗（計數型，最近 100 次）。",
+     "state": {
+      "done": [
+       "api",
+       "cb"
+      ],
+      "on": [
+       "core"
+      ],
+      "status": {
+       "core": "ok"
+      },
+      "flow": {
+       "cb>core": "go"
+      },
+      "data": {
+       "cb": "CLOSED"
+      }
+     }
+    },
+    {
+     "title": "餘額不足不算失敗",
+     "body": "核心帳務回「餘額不足」。這是正確的業務拒絕，列進 <code>ignoreExceptions</code>：既不算失敗也不算成功。沒列進去，可能把好端端的下游熔斷掉。",
+     "state": {
+      "done": [
+       "api",
+       "core"
+      ],
+      "on": [
+       "cb"
+      ],
+      "flow": {
+       "cb>core": "back"
+      },
+      "data": {
+       "cb": "CLOSED",
+       "core": "餘額不足"
+      }
+     }
+    },
+    {
+     "title": "核心帳務開始逾時，但還不能判斷",
+     "body": "<code>minimumNumberOfCalls: 20</code>：視窗裡還不到 20 次，就算全部失敗也不會跳開。",
+     "state": {
+      "done": [
+       "api",
+       "cb"
+      ],
+      "on": [
+       "core"
+      ],
+      "status": {
+       "core": "bad"
+      },
+      "flow": {
+       "cb>core": "mixed"
+      },
+      "drops": {
+       "cb>core": "✗ 逾時"
+      },
+      "data": {
+       "cb": "CLOSED"
+      },
+      "tags": {
+       "right": "已評估 19 次"
+      }
+     }
+    },
+    {
+     "title": "第 20 次算完：失敗率 60%，跳開",
+     "body": "<code>failureRateThreshold: 50</code>：失敗率大於等於 50% 就從 CLOSED 轉成 OPEN。",
+     "state": {
+      "done": [
+       "api"
+      ],
+      "on": [
+       "cb"
+      ],
+      "status": {
+       "cb": "bad",
+       "core": "bad"
+      },
+      "data": {
+       "cb": "OPEN"
+      },
+      "tags": {
+       "right": "失敗率 60% ≥ 50%"
+      }
+     }
+    },
+    {
+     "title": "OPEN：不送出，直接走備援",
+     "body": "呼叫被 <code>CallNotPermittedException</code> 擋下、不再送給核心帳務，進 <code>balanceFallback</code> 回上一次快取的餘額。查餘額不用再等逾時，核心帳務也有時間恢復。",
+     "state": {
+      "done": [
+       "api"
+      ],
+      "on": [
+       "cb",
+       "fb"
+      ],
+      "off": [
+       "core"
+      ],
+      "status": {
+       "cb": "bad"
+      },
+      "flow": {
+       "cb>fb": "go"
+      },
+      "data": {
+       "cb": "OPEN",
+       "fb": "上次的餘額"
+      }
+     }
+    },
+    {
+     "title": "30 秒後：HALF_OPEN，放 5 次試探",
+     "body": "<code>waitDurationInOpenState: 30s</code> 過了轉 HALF_OPEN，放行 <code>permittedNumberOfCallsInHalfOpenState: 5</code> 次呼叫試探，其餘照樣拒絕。",
+     "state": {
+      "done": [
+       "api",
+       "cb"
+      ],
+      "on": [
+       "core"
+      ],
+      "flow": {
+       "cb>core": "go"
+      },
+      "data": {
+       "cb": "HALF_OPEN"
+      },
+      "tags": {
+       "right": "試探 5 次"
+      }
+     }
+    },
+    {
+     "title": "試探還是失敗：退回 OPEN",
+     "body": "這 5 次的失敗率或慢呼叫比例仍達門檻，退回 OPEN，再等 30 秒。",
+     "state": {
+      "done": [
+       "api"
+      ],
+      "on": [
+       "cb",
+       "fb"
+      ],
+      "status": {
+       "cb": "bad",
+       "core": "bad"
+      },
+      "flow": {
+       "cb>fb": "go"
+      },
+      "data": {
+       "cb": "OPEN",
+       "fb": "上次的餘額"
+      }
+     }
+    },
+    {
+     "title": "另一條路：試探都過了，回 CLOSED",
+     "body": "試完失敗率與慢呼叫比例都低於門檻，回到 CLOSED，呼叫恢復正常送出。<a class=\"fixsrc\" href=\"https://resilience4j.readme.io/docs/circuitbreaker\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "跟 Azure 的差別",
+      "text": "Azure 的模式描述是試探中任一次失敗就退回 OPEN；Resilience4j 看的是比例。"
+     },
+     "state": {
+      "done": [
+       "api",
+       "cb"
+      ],
+      "on": [
+       "core"
+      ],
+      "status": {
+       "cb": "ok",
+       "core": "ok"
+      },
+      "flow": {
+       "cb>core": "go"
+      },
+      "data": {
+       "cb": "CLOSED"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

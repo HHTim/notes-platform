@@ -1,0 +1,221 @@
+{
+ "scenes": [
+  {
+   "id": "buffer",
+   "title": "雙 Buffer：一邊發號、一邊預載",
+   "legend": "一台節點裡的兩個 Buffer；號段照上方分配表的例子，發到第幾號是示意用。",
+   "nodes": [
+    {
+     "id": "db",
+     "label": "分配表",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "bufA",
+     "label": "Buffer A",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "bufB",
+     "label": "Buffer B",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "req",
+     "label": "發出的 ID",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "db",
+     "bufA"
+    ],
+    [
+     "db",
+     "bufB"
+    ],
+    [
+     "bufA",
+     "req"
+    ],
+    [
+     "bufB",
+     "req"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "啟動：向分配表批發一段號",
+     "body": "節點啟動時對分配表跑一次 <code>UPDATE … SET max_id = max_id + step</code>，拿回 1001〜2000 這一段，放進 Buffer A。UPDATE 鎖住那一列，同時只有一台節點改得到。",
+     "state": {
+      "on": [
+       "db",
+       "bufA"
+      ],
+      "flow": {
+       "db>bufA": "go"
+      },
+      "data": {
+       "db": "max_id 2000",
+       "bufA": "1001〜2000"
+      }
+     }
+    },
+    {
+     "title": "在記憶體逐一發號，不碰資料庫",
+     "body": "Buffer A 用 <code>AtomicLong.getAndIncrement()</code> 一個一個發：1001、1002……多條執行緒同時取號也不會重複。這段期間完全不用跑資料庫。",
+     "note": {
+      "label": "另一台節點",
+      "text": "節點 B 也來批發，拿走 2001〜3000，分配表變成 max_id 3000。兩台的號段互不重疊。"
+     },
+     "state": {
+      "done": [
+       "db"
+      ],
+      "on": [
+       "bufA",
+       "req"
+      ],
+      "flow": {
+       "bufA>req": "go"
+      },
+      "data": {
+       "db": "max_id 3000",
+       "bufA": "1001〜2000",
+       "req": "1001…"
+      }
+     }
+    },
+    {
+     "title": "發出 10%：背景預載下一段",
+     "body": "Buffer A 發到 1100，已下發 10%，背景執行緒就去分配表批發下一段 3001〜4000，放進 Buffer B。前台照樣從 Buffer A 發號，取號的請求感覺不到這趟資料庫。",
+     "note": {
+      "label": "門檻",
+      "text": "Leaf 的做法是號段下發 10% 就開始預載，趁早做，不是等快用完。<a class=\"fixsrc\" href=\"https://tech.meituan.com/2017/04/21/mt-leaf.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "done": [
+       "bufA",
+       "req"
+      ],
+      "on": [
+       "db",
+       "bufB"
+      ],
+      "flow": {
+       "db>bufB": "go"
+      },
+      "data": {
+       "db": "max_id 4000",
+       "bufA": "發到 1100",
+       "bufB": "3001〜4000"
+      }
+     }
+    },
+    {
+     "title": "A 用完，原子切換到 B",
+     "body": "Buffer A 發完 2000，切換成 Buffer B 繼續發，下一個 ID 是 3001。2001〜3000 在節點 B 手上，所以 ID 是趨勢遞增、不是連號。切換時要防多條執行緒同時觸發重複載入。",
+     "state": {
+      "done": [
+       "db"
+      ],
+      "off": [
+       "bufA"
+      ],
+      "on": [
+       "bufB",
+       "req"
+      ],
+      "flow": {
+       "bufB>req": "go"
+      },
+      "data": {
+       "db": "max_id 4000",
+       "bufA": "用完",
+       "bufB": "3001〜4000",
+       "req": "3001"
+      }
+     }
+    },
+    {
+     "title": "換 B 發號，再預載下一段",
+     "body": "Buffer B 下發 10% 時，背景再去批發一段，放進空出來的 Buffer A。兩個 Buffer 輪流：一個發號、一個備著。",
+     "state": {
+      "done": [
+       "bufB",
+       "req"
+      ],
+      "on": [
+       "db",
+       "bufA"
+      ],
+      "flow": {
+       "db>bufA": "go"
+      },
+      "data": {
+       "db": "max_id 5000",
+       "bufA": "4001〜5000",
+       "bufB": "發到 3100"
+      }
+     }
+    },
+    {
+     "title": "對照：只有一個 Buffer",
+     "body": "沒有預載時，號段用完的那一瞬間，所有取號的執行緒都卡在同一趟資料庫，延遲突然拉尖。雙 Buffer 就是把這個尖峰抹平。",
+     "state": {
+      "on": [
+       "db"
+      ],
+      "off": [
+       "bufB"
+      ],
+      "status": {
+       "bufA": "bad",
+       "req": "bad"
+      },
+      "data": {
+       "bufA": "用完",
+       "req": "等資料庫"
+      },
+      "tags": {
+       "right": "所有執行緒一起等"
+      }
+     }
+    },
+    {
+     "title": "資料庫掛了：手上的號段還能撐一陣",
+     "body": "分配表所在的資料庫掛掉時，節點還能把記憶體裡的號段發完。Leaf 建議號段長度設成尖峰每秒請求數的 600 倍，資料庫掛掉時也只能再撐 10〜20 分鐘。<a class=\"fixsrc\" href=\"https://tech.meituan.com/2017/04/21/mt-leaf.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "一句話",
+      "text": "雙 Buffer 藏得住正常情況的分配延遲，不保證永遠感覺不到資料庫。"
+     },
+     "state": {
+      "done": [
+       "bufA"
+      ],
+      "on": [
+       "bufB",
+       "req"
+      ],
+      "status": {
+       "db": "bad"
+      },
+      "flow": {
+       "bufB>req": "go"
+      },
+      "data": {
+       "db": "連不上",
+       "bufB": "發到 3500",
+       "req": "3500"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

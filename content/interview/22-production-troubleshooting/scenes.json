@@ -1,0 +1,230 @@
+{
+ "scenes": [
+  {
+   "id": "connpool",
+   "title": "慢的是排隊，不是查餘額的 SQL",
+   "legend": "數字照本節實跑輸出：HikariCP 最多 5 條連線、借連線最多等 2 秒。",
+   "nodes": [
+    {
+     "id": "bal",
+     "label": "查餘額",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "pool",
+     "label": "連線池",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "db",
+     "label": "MySQL",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "stmt",
+     "label": "對帳單",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "bal",
+     "pool"
+    ],
+    [
+     "pool",
+     "db"
+    ],
+    [
+     "stmt",
+     "pool"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "平常：只有查餘額",
+     "body": "10 條執行緒查餘額，主鍵查詢很快：15 秒 6291 個請求、0 失敗、P99 4 毫秒。連線池前面沒人排隊。",
+     "state": {
+      "done": [
+       "bal"
+      ],
+      "on": [
+       "pool"
+      ],
+      "status": {
+       "bal": "ok"
+      },
+      "flow": {
+       "bal>pool": "go"
+      },
+      "data": {
+       "bal": "p99 4 ms"
+      }
+     }
+    },
+    {
+     "title": "月初：35 條執行緒拉對帳單",
+     "body": "對帳單要在 400 萬列的交易表裡找某個帳號，<code>account_id</code> 沒有索引。5 條連線很快全被對帳單借走。",
+     "state": {
+      "done": [
+       "stmt"
+      ],
+      "on": [
+       "pool"
+      ],
+      "flow": {
+       "stmt>pool": "go"
+      },
+      "data": {
+       "stmt": "35 條執行緒",
+       "pool": "5 條借光"
+      }
+     }
+    },
+    {
+     "title": "每條對帳單掃 400 萬列",
+     "body": "慢查詢日誌：<code>Query_time: 0.325</code>、<code>Rows_examined: 4000000</code>；EXPLAIN 是 <code>type: ALL</code>，全表掃描。",
+     "state": {
+      "done": [
+       "stmt",
+       "pool"
+      ],
+      "on": [
+       "db"
+      ],
+      "flow": {
+       "pool>db": "go"
+      },
+      "data": {
+       "pool": "5 條借光",
+       "db": "0.3 秒/條"
+      }
+     }
+    },
+    {
+     "title": "查餘額排在後面，等 2 秒就失敗",
+     "body": "<code>(total=5, active=5, idle=0, waiting=39)</code>：5 條全借出、39 個在排隊。查餘額自己的 SQL 沒變，P99 卻從 4 毫秒變成 2 秒，失敗 28 次。<code>connectionTimeout</code> 設成 2 秒才卡在 2 秒附近；用預設值要等 30 秒。",
+     "state": {
+      "done": [
+       "stmt",
+       "db"
+      ],
+      "on": [
+       "bal",
+       "pool"
+      ],
+      "status": {
+       "bal": "bad"
+      },
+      "flow": {
+       "bal>pool": "mixed"
+      },
+      "drops": {
+       "bal>pool": "✗ 等超過 2 秒"
+      },
+      "data": {
+       "bal": "p99 2010 ms",
+       "pool": "waiting=39",
+       "db": "0.3 秒/條"
+      },
+      "tags": {
+       "right": "查餘額失敗 28 次"
+      }
+     }
+    },
+    {
+     "title": "兩邊數字對起來",
+     "body": "每條 SQL 只花 0.3 秒，對帳單 API 的 P50 卻是 2 秒，多出來的 1.7 秒在連線池前面排隊。只看慢查詢日誌會以為「0.3 秒還好」，只看 API 延遲會以為「資料庫很慢」。",
+     "state": {
+      "on": [
+       "pool",
+       "db"
+      ],
+      "data": {
+       "stmt": "p50 2078 ms",
+       "pool": "waiting=39",
+       "db": "0.3 秒/條",
+       "bal": "p99 2010 ms"
+      }
+     }
+    },
+    {
+     "title": "錯誤答案：把池子開大",
+     "body": "池子開大，資料庫同時跑更多條全表掃描，只是把排隊從應用程式搬進資料庫。HikariCP 建議用小的連線池，起點是 <code>(core_count × 2) + effective_spindle_count</code>，再用自己的負載測過調整。<a class=\"fixsrc\" href=\"https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "pool"
+      ],
+      "on": [
+       "db"
+      ],
+      "status": {
+       "db": "bad"
+      },
+      "flow": {
+       "pool>db": "go"
+      },
+      "data": {
+       "db": "同時掃更多"
+      }
+     }
+    },
+    {
+     "title": "止血：先限流對帳單",
+     "body": "先限流對帳單，讓查餘額先恢復。根因還在，對帳單每條照樣掃 400 萬列。",
+     "state": {
+      "done": [
+       "pool"
+      ],
+      "on": [
+       "stmt"
+      ],
+      "flow": {
+       "stmt>pool": "mixed"
+      },
+      "drops": {
+       "stmt>pool": "✗ 限流"
+      },
+      "data": {
+       "db": "0.3 秒/條"
+      }
+     }
+    },
+    {
+     "title": "根因：補上索引",
+     "body": "在 <code>(account_id, created_at)</code> 補上複合索引，EXPLAIN 變成 <code>type: range</code>、<code>rows: 400</code>。同樣 10＋35 條執行緒，查餘額 P99 4 毫秒、對帳單 P99 5 毫秒，0 失敗。",
+     "state": {
+      "done": [
+       "bal",
+       "stmt",
+       "pool"
+      ],
+      "on": [
+       "db"
+      ],
+      "status": {
+       "db": "ok",
+       "bal": "ok",
+       "stmt": "ok"
+      },
+      "flow": {
+       "pool>db": "go"
+      },
+      "data": {
+       "bal": "p99 4 ms",
+       "stmt": "p99 5 ms",
+       "db": "rows 400"
+      },
+      "tags": {
+       "right": "失敗 0"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

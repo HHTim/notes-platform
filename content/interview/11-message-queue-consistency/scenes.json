@@ -1,0 +1,239 @@
+{
+ "scenes": [
+  {
+   "id": "outbox",
+   "title": "Outbox：從雙重寫入到至少一次",
+   "legend": "A 轉出 1000；訊息編號 msg-1 是示意用。",
+   "nodes": [
+    {
+     "id": "svc",
+     "label": "轉帳服務"
+    },
+    {
+     "id": "db",
+     "label": "資料庫"
+    },
+    {
+     "id": "relay",
+     "label": "訊息轉送器"
+    },
+    {
+     "id": "broker",
+     "label": "broker"
+    },
+    {
+     "id": "cons",
+     "label": "入帳服務"
+    }
+   ],
+   "links": [
+    [
+     "svc",
+     "db"
+    ],
+    [
+     "db",
+     "relay"
+    ],
+    [
+     "relay",
+     "broker"
+    ],
+    [
+     "broker",
+     "cons"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "直接寫兩個系統：中間當機就不一致",
+     "body": "沒有 Outbox 時，轉帳服務先更新資料庫、再自己發訊息給 broker。資料庫提交了、發訊息之前服務當機，下游永遠不知道 A 扣了 1000。順序倒過來也不行：訊息送出、資料庫更新卻失敗，資料就被弄壞。",
+     "state": {
+      "on": [
+       "svc",
+       "db"
+      ],
+      "off": [
+       "relay"
+      ],
+      "flow": {
+       "svc>db": "go"
+      },
+      "status": {
+       "broker": "bad"
+      },
+      "data": {
+       "db": "A −1000",
+       "broker": "沒收到"
+      },
+      "tags": {
+       "right": "雙重寫入"
+      }
+     }
+    },
+    {
+     "title": "同一筆交易：改餘額＋寫 Outbox",
+     "body": "<code>UPDATE account</code> 與 <code>INSERT INTO outbox</code> 包在同一筆交易裡，要嘛兩個都在，要嘛都不在。訊息保證在交易提交時、而且只在提交時被送出。",
+     "state": {
+      "done": [
+       "svc"
+      ],
+      "on": [
+       "db"
+      ],
+      "flow": {
+       "svc>db": "go"
+      },
+      "data": {
+       "db": "餘額＋outbox"
+      }
+     }
+    },
+    {
+     "title": "轉送器讀出還沒送的那一列",
+     "body": "另一個程序（訊息轉送器）讀 outbox 表裡 <code>published_at</code> 還是空的列。輪詢 outbox 表或讀資料庫的變更日誌都可以。",
+     "state": {
+      "done": [
+       "svc",
+       "db"
+      ],
+      "on": [
+       "relay"
+      ],
+      "flow": {
+       "db>relay": "go"
+      },
+      "data": {
+       "db": "未送 1 列",
+       "relay": "msg-1"
+      }
+     }
+    },
+    {
+     "title": "送到 broker",
+     "body": "轉送器把 msg-1 送給 broker，下一步才回頭在 outbox 填上 <code>published_at</code>。",
+     "state": {
+      "done": [
+       "svc",
+       "db",
+       "relay"
+      ],
+      "on": [
+       "broker"
+      ],
+      "flow": {
+       "relay>broker": "go"
+      },
+      "data": {
+       "db": "未送 1 列",
+       "broker": "msg-1"
+      }
+     }
+    },
+    {
+     "title": "還沒記下「已送」就當機",
+     "body": "轉送器在發布之後、填 <code>published_at</code> 之前當機。資料庫看起來這列還沒送，可是 broker 已經收到了。",
+     "state": {
+      "done": [
+       "svc",
+       "db",
+       "broker"
+      ],
+      "on": [
+       "relay"
+      ],
+      "status": {
+       "relay": "bad"
+      },
+      "data": {
+       "db": "未送 1 列",
+       "relay": "當機",
+       "broker": "msg-1"
+      }
+     }
+    },
+    {
+     "title": "重啟再送一次：broker 有兩份",
+     "body": "轉送器重啟，看到同一列還沒送，再發一次。Outbox 把發訊息變成至少一次：不會丟，但可能重送。<a class=\"fixsrc\" href=\"https://microservices.io/patterns/data/transactional-outbox.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "done": [
+       "svc",
+       "db",
+       "relay"
+      ],
+      "on": [
+       "broker"
+      ],
+      "flow": {
+       "relay>broker": "go"
+      },
+      "data": {
+       "db": "已送",
+       "broker": "msg-1 ×2"
+      }
+     }
+    },
+    {
+     "title": "第一份：去重表與入帳同一筆交易",
+     "body": "入帳服務在同一筆交易裡寫去重表、更新餘額，提交成功。",
+     "note": {
+      "label": "去重表",
+      "text": "主鍵是（訊息編號＋消費者名稱），寫這一列與業務更新放同一筆交易。"
+     },
+     "state": {
+      "done": [
+       "svc",
+       "db",
+       "relay",
+       "broker"
+      ],
+      "on": [
+       "cons"
+      ],
+      "status": {
+       "cons": "ok"
+      },
+      "flow": {
+       "broker>cons": "go"
+      },
+      "data": {
+       "broker": "msg-1 ×2",
+       "cons": "入帳 1000"
+      }
+     }
+    },
+    {
+     "title": "第二份撞主鍵，整筆回復",
+     "body": "第二份 msg-1 寫去重表時撞主鍵，整筆交易回復，餘額不會再加一次。",
+     "note": {
+      "label": "一句話",
+      "text": "Outbox 負責「不丟」，消費端的冪等負責「不重複」，兩個都要。"
+     },
+     "state": {
+      "done": [
+       "svc",
+       "db",
+       "relay",
+       "broker"
+      ],
+      "on": [
+       "cons"
+      ],
+      "status": {
+       "cons": "ok"
+      },
+      "flow": {
+       "broker>cons": "mixed"
+      },
+      "drops": {
+       "broker>cons": "✗ 撞主鍵"
+      },
+      "data": {
+       "cons": "只入帳一次"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
