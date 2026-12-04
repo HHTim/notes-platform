@@ -1,0 +1,499 @@
+{
+ "scenes": [
+  {
+   "id": "rollout",
+   "title": "滾動更新與退版，照實跑輸出一步一步看",
+   "legend": "照上面實跑的輸出：replicas 4、maxSurge 1、maxUnavailable 0。格子裡是各版 ReplicaSet 的「期望／就緒」份數。",
+   "nodes": [
+    {
+     "id": "dep",
+     "label": "Deployment",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "v1",
+     "label": "v1 的 RS",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "v2",
+     "label": "v2 的 RS",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "v3",
+     "label": "v3 的 RS",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "dep",
+     "v1"
+    ],
+    [
+     "dep",
+     "v2"
+    ],
+    [
+     "dep",
+     "v3"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "一開始：舊版 4 份都就緒",
+     "body": "<code>teller</code> 跑的是 v1（<code>teller:1.0</code>），由 ReplicaSet <code>teller-6f66f57767</code> 管 4 份，4 份都就緒。",
+     "state": {
+      "on": [
+       "v1"
+      ],
+      "status": {
+       "v1": "ok"
+      },
+      "data": {
+       "v1": "期望4 就緒4"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "Pod 總數 4"
+      }
+     }
+    },
+    {
+     "title": "apply v2：新版先多開 1 份",
+     "body": "映像檔改成 <code>teller:1.1</code> 後 <code>kubectl apply</code>，Deployment 建出新的 ReplicaSet <code>teller-7584757db5</code>。maxSurge 1 允許比 4 份多 1 份，所以新版先開 1 份；它還沒就緒，舊版一份都不收。",
+     "state": {
+      "on": [
+       "v2"
+      ],
+      "done": [
+       "dep"
+      ],
+      "status": {
+       "v1": "ok"
+      },
+      "flow": {
+       "dep>v2": "go"
+      },
+      "data": {
+       "v1": "期望4 就緒4",
+       "v2": "期望1 就緒0"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "Pod 總數 5"
+      }
+     }
+    },
+    {
+     "title": "新版就緒 1 份，舊版才收 1 份",
+     "body": "新版那份就緒後，可服務的有 5 份；收掉 1 份舊的仍有 4 份，符合 maxUnavailable 0。同一個狀態裡新版又多開 1 份：輸出是舊版「期望=3 就緒=3」、新版「期望=2 就緒=1」。",
+     "state": {
+      "on": [
+       "v1",
+       "v2"
+      ],
+      "done": [
+       "dep"
+      ],
+      "flow": {
+       "dep>v1": "mixed"
+      },
+      "drops": {
+       "dep>v1": "收 1 份"
+      },
+      "data": {
+       "v1": "期望3 就緒3",
+       "v2": "期望2 就緒1"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "Pod 總數 5"
+      }
+     }
+    },
+    {
+     "title": "同樣的節奏重複",
+     "body": "每多一份新版就緒，就收一份舊版。輸出依序是舊 2／新 3（就緒 2），再來舊 1／新 4（就緒 3）。兩邊的就緒數加起來一直是 4。",
+     "state": {
+      "on": [
+       "v1",
+       "v2"
+      ],
+      "done": [
+       "dep"
+      ],
+      "flow": {
+       "dep>v1": "mixed"
+      },
+      "drops": {
+       "dep>v1": "再收 1 份"
+      },
+      "data": {
+       "v1": "期望1 就緒1",
+       "v2": "期望4 就緒3"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "Pod 總數 5"
+      }
+     }
+    },
+    {
+     "title": "換完：舊版縮到 0",
+     "body": "最後一份新版就緒，舊版縮成「期望=0」。<code>kubectl rollout status</code> 印出 <code>successfully rolled out</code>。舊的 ReplicaSet 沒有被刪，它留著當退版用的紀錄。",
+     "state": {
+      "on": [
+       "v2"
+      ],
+      "done": [
+       "dep"
+      ],
+      "off": [
+       "v1"
+      ],
+      "status": {
+       "v2": "ok"
+      },
+      "data": {
+       "v1": "期望0",
+       "v2": "期望4 就緒4"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "Pod 總數 4"
+      }
+     },
+     "note": {
+      "label": "追問",
+      "text": "舊的 ReplicaSet 留幾個由 <code>revisionHistoryLimit</code> 決定，預設 10；設成 0 就無法回退。"
+     }
+    },
+    {
+     "title": "送出打錯標籤的 v3",
+     "body": "映像檔寫成 <code>teller:1.2-typo</code>。Deployment 建出第三個 ReplicaSet <code>teller-659bcf49c4</code>，新版開出 1 份，卻拉不到映像檔，狀態是 <code>ImagePullBackOff</code>。",
+     "state": {
+      "on": [
+       "v3"
+      ],
+      "done": [
+       "dep"
+      ],
+      "off": [
+       "v1"
+      ],
+      "status": {
+       "v2": "ok",
+       "v3": "bad"
+      },
+      "flow": {
+       "dep>v3": "go"
+      },
+      "data": {
+       "v1": "期望0",
+       "v2": "4 份 Running",
+       "v3": "拉不到映像檔"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "ImagePullBackOff"
+      }
+     }
+    },
+    {
+     "title": "舊版四份照常服務，但卡住不會自己退",
+     "body": "新版沒有就緒，maxUnavailable 0 就不收舊版，v2 四份都還在，使用者沒感覺。<code>rollout status --timeout=10s</code> 等不到結果就報 <code>timed out</code>。Deployment 預設等 600 秒（progressDeadlineSeconds）後回報 ProgressDeadlineExceeded，但會繼續重試，不會自己退。",
+     "state": {
+      "on": [
+       "v2",
+       "v3"
+      ],
+      "done": [
+       "dep"
+      ],
+      "off": [
+       "v1"
+      ],
+      "status": {
+       "v2": "ok",
+       "v3": "bad"
+      },
+      "data": {
+       "v1": "期望0",
+       "v2": "4 份 Running",
+       "v3": "卡在 1 份"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "要自己 undo"
+      }
+     }
+    },
+    {
+     "title": "rollout undo：退回 v2",
+     "body": "<code>kubectl rollout undo</code> 把上一版的 Pod 範本再套用一次。<code>rollout history</code> 裡原本的 2 不見了，多了 4，v2 變成最新的第 4 版。<code>curl localhost:8080/version</code> 回 <code>v2</code>。",
+     "state": {
+      "on": [
+       "v2"
+      ],
+      "done": [
+       "dep"
+      ],
+      "off": [
+       "v1",
+       "v3"
+      ],
+      "status": {
+       "v2": "ok"
+      },
+      "flow": {
+       "dep>v3": "mixed"
+      },
+      "drops": {
+       "dep>v3": "縮回 0"
+      },
+      "data": {
+       "v1": "期望0",
+       "v2": "第 4 版",
+       "v3": "期望0"
+      },
+      "tags": {
+       "left": "就緒總數 4",
+       "right": "history：1、3、4"
+      }
+     },
+     "note": {
+      "label": "追問",
+      "text": "undo 只改叢集上的物件。kubectl 實跑時也警告不會更新 last-applied-configuration，所以 Git 裡的 YAML 也要改回 v2，下一次 apply 才不會又把 v3 推上去。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "probes",
+   "title": "就緒失敗與存活失敗，結果差在哪",
+   "legend": "照上面實跑的輸出：teller 四份 Pod，格子用 Pod 名稱的尾碼。EndpointSlice 是 Service 背後「現在有哪些 Pod 能收流量」的清單。",
+   "nodes": [
+    {
+     "id": "kubelet",
+     "label": "kubelet",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "gw",
+     "label": "Pod gwfkv",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "gd",
+     "label": "Pod gdq6t",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "rest",
+     "label": "另外兩份",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "eps",
+     "label": "EndpointSlice",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "kubelet",
+     "gw"
+    ],
+    [
+     "kubelet",
+     "gd"
+    ],
+    [
+     "kubelet",
+     "rest"
+    ],
+    [
+     "gw",
+     "eps"
+    ],
+    [
+     "gd",
+     "eps"
+    ],
+    [
+     "rest",
+     "eps"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "四份都就緒",
+     "body": "kubelet 定期對每份容器做存活與就緒兩種探測。四份都通過，EndpointSlice 裡四份都是 <code>ready=true</code>，Service 把流量分給它們。",
+     "state": {
+      "on": [
+       "eps"
+      ],
+      "done": [
+       "gw",
+       "gd",
+       "rest"
+      ],
+      "status": {
+       "gw": "ok",
+       "gd": "ok",
+       "rest": "ok"
+      },
+      "data": {
+       "gw": "1/1 重啟0",
+       "gd": "1/1 重啟0",
+       "rest": "1/1 重啟0",
+       "eps": "4 份 ready"
+      },
+      "tags": {
+       "left": "四份都收流量"
+      }
+     }
+    },
+    {
+     "title": "對 gwfkv 呼叫 /drain",
+     "body": "<code>/drain</code> 把 Spring Boot 的就緒狀態改成 <code>REFUSING_TRAFFIC</code>。kubelet 下一次做就緒探測，這份就回失敗。",
+     "state": {
+      "on": [
+       "gw"
+      ],
+      "done": [
+       "kubelet"
+      ],
+      "status": {
+       "gw": "bad",
+       "gd": "ok",
+       "rest": "ok"
+      },
+      "flow": {
+       "kubelet>gw": "go"
+      },
+      "data": {
+       "gw": "就緒探測失敗",
+       "gd": "1/1 重啟0",
+       "rest": "1/1 重啟0",
+       "eps": "4 份 ready"
+      },
+      "tags": {
+       "left": "readiness=REFUSING_TRAFFIC"
+      }
+     }
+    },
+    {
+     "title": "8 秒後：不就緒，但沒有被重啟",
+     "body": "<code>kubectl get pods</code> 顯示 gwfkv 是 <code>0/1 Running 重啟=0</code>。EndpointSlice 裡它還在，只是被標成 <code>ready=false</code>，Service 不再把流量送給它。",
+     "state": {
+      "on": [
+       "eps"
+      ],
+      "done": [
+       "kubelet"
+      ],
+      "status": {
+       "gw": "bad",
+       "gd": "ok",
+       "rest": "ok"
+      },
+      "flow": {
+       "gw>eps": "mixed"
+      },
+      "drops": {
+       "gw>eps": "ready=false"
+      },
+      "data": {
+       "gw": "0/1 重啟0",
+       "gd": "1/1 重啟0",
+       "rest": "1/1 重啟0",
+       "eps": "3 份收流量"
+      },
+      "tags": {
+       "left": "就緒探針不會重開它"
+      }
+     },
+     "note": {
+      "label": "追問",
+      "text": "它會一直維持不就緒，直到程式自己把就緒狀態改回來，或有人重開它。"
+     }
+    },
+    {
+     "title": "對 gdq6t 呼叫 /break",
+     "body": "<code>/break</code> 把存活狀態改成 <code>BROKEN</code>。kubelet 的存活探測拿到 503，事件記下 <code>Liveness probe failed: HTTP probe failed with statuscode: 503</code>。",
+     "state": {
+      "on": [
+       "gd"
+      ],
+      "done": [
+       "kubelet"
+      ],
+      "status": {
+       "gw": "bad",
+       "gd": "bad",
+       "rest": "ok"
+      },
+      "flow": {
+       "kubelet>gd": "go"
+      },
+      "data": {
+       "gw": "0/1 重啟0",
+       "gd": "存活探測 503",
+       "rest": "1/1 重啟0",
+       "eps": "3 份收流量"
+      },
+      "tags": {
+       "left": "liveness=BROKEN"
+      }
+     }
+    },
+    {
+     "title": "連續失敗超過容忍次數：重啟容器",
+     "body": "事件接著是 <code>Container teller failed liveness probe, will be restarted</code>。25 秒後 gdq6t 回到 <code>1/1 Running</code>，重啟次數變成 1：重開之後程式回到正常狀態。",
+     "state": {
+      "on": [
+       "gd"
+      ],
+      "done": [
+       "kubelet"
+      ],
+      "status": {
+       "gw": "bad",
+       "gd": "ok",
+       "rest": "ok"
+      },
+      "flow": {
+       "kubelet>gd": "go"
+      },
+      "data": {
+       "gw": "0/1 重啟0",
+       "gd": "1/1 重啟1",
+       "rest": "1/1 重啟0",
+       "eps": "3 份收流量"
+      },
+      "tags": {
+       "left": "存活失敗＝重啟",
+       "right": "就緒失敗＝不送流量"
+      }
+     },
+     "note": {
+      "label": "答題開場",
+      "text": "先講兩種探針問的問題不同：存活問「要不要重開」，就緒問「現在能不能收流量」。再講後果：存活失敗 kubelet 重啟容器，就緒失敗只是 Service 不送流量。"
+     }
+    }
+   ]
+  }
+ ]
+}

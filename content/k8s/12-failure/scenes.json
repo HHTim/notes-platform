@@ -1,0 +1,387 @@
+{
+ "scenes": [
+  {
+   "id": "worker-down",
+   "title": "一台 worker 掛掉之後：等、標記、搬",
+   "legend": "兩台 worker 上各跑幾份 Pod 是示意用；50 秒與 5 分鐘是預設值，都可以調。",
+   "nodes": [
+    {
+     "id": "wa",
+     "label": "worker A"
+    },
+    {
+     "id": "brain",
+     "label": "大腦"
+    },
+    {
+     "id": "wb",
+     "label": "worker B"
+    }
+   ],
+   "links": [
+    [
+     "wa",
+     "brain"
+    ],
+    [
+     "brain",
+     "wb"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "平常：kubelet 定期回報",
+     "body": "每台 worker 的 kubelet 定期向大腦回報「我還在」。A 上跑 2 份 Pod、B 上跑 1 份，單子要 3 份。",
+     "state": {
+      "on": [
+       "brain"
+      ],
+      "done": [
+       "wa",
+       "wb"
+      ],
+      "status": {
+       "wa": "ok",
+       "wb": "ok"
+      },
+      "flow": {
+       "wa>brain": "go"
+      },
+      "data": {
+       "wa": "Pod×2",
+       "brain": "要 3 份",
+       "wb": "Pod×1"
+      }
+     }
+    },
+    {
+     "title": "A 斷線：回報停了",
+     "body": "A 整台斷線，kubelet 的回報送不出來。大腦這時還不知道 A 是死了還是只是慢，先等。",
+     "state": {
+      "on": [
+       "brain"
+      ],
+      "done": [
+       "wb"
+      ],
+      "off": [
+       "wa"
+      ],
+      "status": {
+       "wb": "ok"
+      },
+      "data": {
+       "wa": "Pod×2",
+       "brain": "等回報",
+       "wb": "Pod×1"
+      }
+     }
+    },
+    {
+     "title": "約 50 秒沒消息：標成不健康",
+     "body": "巡邏的（kube-controller-manager）等滿 <code>--node-monitor-grace-period</code>（預設 50 秒）還沒收到回報，就把 A 標成不健康。A 上的 Pod 這時還沒被搬走。",
+     "state": {
+      "on": [
+       "brain"
+      ],
+      "done": [
+       "wb"
+      ],
+      "off": [
+       "wa"
+      ],
+      "status": {
+       "wa": "bad",
+       "wb": "ok"
+      },
+      "counts": {
+       "brain": "50 秒"
+      },
+      "data": {
+       "wa": "不健康",
+       "brain": "先不搬",
+       "wb": "Pod×1"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "A 的 Ready 狀態被設成 Unknown（不知道），不是直接判死。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/architecture/nodes/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "再等幾分鐘，確認真的死了",
+     "body": "大腦不會一看到不健康就搬，因為 A 可能只是網路短暫中斷。預設再等 5 分鐘，A 還是沒回來，才開始把上面的 Pod 驅逐掉。",
+     "state": {
+      "on": [
+       "brain"
+      ],
+      "done": [
+       "wb"
+      ],
+      "off": [
+       "wa"
+      ],
+      "status": {
+       "wa": "bad",
+       "wb": "ok"
+      },
+      "counts": {
+       "brain": "5 分鐘"
+      },
+      "data": {
+       "wa": "驅逐 Pod",
+       "brain": "剩 1 份",
+       "wb": "Pod×1"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "節點控制器把節點標成 Unknown 之後，預設等 5 分鐘才送出第一個驅逐請求。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/architecture/nodes/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "份數不夠，補到活著的機器",
+     "body": "A 上的 2 份被驅逐後只剩 1 份。巡邏的發現「單子說 3 份，現在 1 份」，補 2 份新的；排班的把它們排到還活著的 B。",
+     "state": {
+      "on": [
+       "wb"
+      ],
+      "done": [
+       "brain"
+      ],
+      "off": [
+       "wa"
+      ],
+      "status": {
+       "wa": "bad",
+       "wb": "ok"
+      },
+      "flow": {
+       "brain>wb": "go"
+      },
+      "data": {
+       "wa": "已失聯",
+       "brain": "要 3 份",
+       "wb": "Pod×3"
+      },
+      "tags": {
+       "right": "補位"
+      }
+     }
+    },
+    {
+     "title": "新的 Pod 換了位子，也換了位址",
+     "body": "補出來的是新的 Pod，不是把舊的搬過去：它們在 B 上、位址也是新的。呼叫方靠 Service 的名字找它們，所以不受影響（〈Service：找路〉）。",
+     "state": {
+      "on": [
+       "wb"
+      ],
+      "done": [
+       "brain"
+      ],
+      "off": [
+       "wa"
+      ],
+      "status": {
+       "wa": "bad",
+       "wb": "ok"
+      },
+      "data": {
+       "wa": "已失聯",
+       "brain": "3 份＝3 份",
+       "wb": "Pod×3"
+      },
+      "tags": {
+       "right": "補位"
+      }
+     },
+     "note": {
+      "label": "答題開場",
+      "text": "worker 掛掉是補位：先等回報逾時標成不健康，再等一段時間確認，最後驅逐並在別台補新的 Pod。兩段等待都是為了不把網路抖一下誤判成機器死掉。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "master-down",
+   "title": "一台 master 掛掉，兩場選舉各選什麼",
+   "legend": "哪一台是檔案室的主、哪一台搶到排班與巡邏的標記，是示意用。",
+   "nodes": [
+    {
+     "id": "m1",
+     "label": "master 1"
+    },
+    {
+     "id": "m2",
+     "label": "master 2"
+    },
+    {
+     "id": "m3",
+     "label": "master 3"
+    }
+   ],
+   "links": [
+    [
+     "m1",
+     "m2"
+    ],
+    [
+     "m2",
+     "m3"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "三台都在",
+     "body": "三台 master 上都有檔案室、排班的、巡邏的。檔案室三份裡有一份是主；排班與巡邏雖然三台都在跑，只有搶到標記的那台在做事。",
+     "state": {
+      "on": [
+       "m1"
+      ],
+      "done": [
+       "m2",
+       "m3"
+      ],
+      "status": {
+       "m1": "ok",
+       "m2": "ok",
+       "m3": "ok"
+      },
+      "counts": {
+       "m1": "檔案室的主"
+      },
+      "data": {
+       "m1": "持有標記",
+       "m2": "待命",
+       "m3": "待命"
+      },
+      "tags": {
+       "left": "檔案室 3 份"
+      }
+     }
+    },
+    {
+     "title": "master 1 掛了",
+     "body": "主和標記都在 master 1 上，它一掛，兩件事同時沒人做：檔案室沒有主、排班與巡邏也沒人在幹活。",
+     "state": {
+      "done": [
+       "m2",
+       "m3"
+      ],
+      "off": [
+       "m1"
+      ],
+      "status": {
+       "m1": "bad",
+       "m2": "ok",
+       "m3": "ok"
+      },
+      "data": {
+       "m1": "失聯",
+       "m2": "待命",
+       "m3": "待命"
+      },
+      "tags": {
+       "left": "檔案室剩 2 份"
+      }
+     }
+    },
+    {
+     "title": "第一場：檔案室選新的主",
+     "body": "剩下兩台投票。3 台要過半數就是 2 票，兩台都在，選得出來，master 2 成為新的主，檔案室又寫得進去。",
+     "state": {
+      "on": [
+       "m2"
+      ],
+      "done": [
+       "m3"
+      ],
+      "off": [
+       "m1"
+      ],
+      "status": {
+       "m1": "bad",
+       "m2": "ok",
+       "m3": "ok"
+      },
+      "flow": {
+       "m3>m2": "go"
+      },
+      "counts": {
+       "m2": "檔案室的主"
+      },
+      "data": {
+       "m1": "失聯",
+       "m2": "2 票過半",
+       "m3": "投給 2"
+      },
+      "tags": {
+       "left": "2 票 ≥ 需要的 2 票"
+      }
+     }
+    },
+    {
+     "title": "第二場：排班與巡邏重新搶標記",
+     "body": "排班的、巡邏的同一時間只能有一個在做事，不然會補出雙份。剩下的兩台重新搶，搶到的那台開始幹活。這把鎖就是用檔案室做的。",
+     "state": {
+      "on": [
+       "m3"
+      ],
+      "done": [
+       "m2"
+      ],
+      "off": [
+       "m1"
+      ],
+      "status": {
+       "m1": "bad",
+       "m2": "ok",
+       "m3": "ok"
+      },
+      "counts": {
+       "m2": "檔案室的主"
+      },
+      "data": {
+       "m1": "失聯",
+       "m2": "待命",
+       "m3": "搶到標記"
+      },
+      "tags": {
+       "left": "一次只有一個在做事"
+      }
+     }
+    },
+    {
+     "title": "選完了，台數還是 2",
+     "body": "兩場選舉只決定「剩下的誰做主」，不會長出第 4 台。這時再死一台，檔案室只剩 1 票，過不了半數。把 master 補回 3 台是人的工作。",
+     "state": {
+      "on": [
+       "m2",
+       "m3"
+      ],
+      "off": [
+       "m1"
+      ],
+      "status": {
+       "m1": "bad",
+       "m2": "ok",
+       "m3": "ok"
+      },
+      "counts": {
+       "m2": "檔案室的主"
+      },
+      "data": {
+       "m1": "要人補回",
+       "m2": "做主",
+       "m3": "持有標記"
+      },
+      "tags": {
+       "left": "再死一台就凍結",
+       "right": "選舉，不是補位"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

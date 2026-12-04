@@ -1,0 +1,232 @@
+{
+ "scenes": [
+  {
+   "id": "schedule",
+   "title": "一張單子從下單到容器跑起來",
+   "legend": "櫃檯＝kube-apiserver、檔案室＝etcd、巡邏的＝kube-controller-manager、排班的＝kube-scheduler；kubelet 在被選中的那台 worker 上。單子要 3 份是示意用。",
+   "nodes": [
+    {
+     "id": "cli",
+     "label": "kubectl",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "api",
+     "label": "櫃檯",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "etcd",
+     "label": "檔案室",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "ctrl",
+     "label": "巡邏的",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "sched",
+     "label": "排班的",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "kubelet",
+     "label": "kubelet",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "cli",
+     "api"
+    ],
+    [
+     "api",
+     "etcd"
+    ],
+    [
+     "api",
+     "ctrl"
+    ],
+    [
+     "api",
+     "sched"
+    ],
+    [
+     "api",
+     "kubelet"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "交單子：只能交給櫃檯",
+     "body": "<code>kubectl apply</code> 送出一張 Deployment 單子：「訂單服務要 3 份」。所有指令只有櫃檯一個入口。",
+     "state": {
+      "on": [
+       "api"
+      ],
+      "done": [
+       "cli"
+      ],
+      "flow": {
+       "cli>api": "go"
+      },
+      "data": {
+       "cli": "要 3 份"
+      }
+     }
+    },
+    {
+     "title": "櫃檯把單子存進檔案室",
+     "body": "櫃檯自己不做決定，只把單子寫進檔案室。檔案室只跟櫃檯講話，其他角色碰不到它。",
+     "state": {
+      "on": [
+       "etcd"
+      ],
+      "done": [
+       "cli",
+       "api"
+      ],
+      "flow": {
+       "api>etcd": "go"
+      },
+      "data": {
+       "etcd": "單子：3 份"
+      }
+     }
+    },
+    {
+     "title": "巡邏的發現份數不夠",
+     "body": "巡邏的一直在比對：單子說 3 份，現在 0 份。它不去起容器，而是透過櫃檯補上 3 筆 Pod 的紀錄，這時還沒決定放哪台。",
+     "state": {
+      "on": [
+       "ctrl"
+      ],
+      "done": [
+       "api",
+       "etcd"
+      ],
+      "flow": {
+       "ctrl>api": "go"
+      },
+      "data": {
+       "ctrl": "3 份 vs 0 份",
+       "etcd": "3 Pod 沒機器"
+      }
+     },
+     "note": {
+      "label": "追問",
+      "text": "巡邏的其實隔著 ReplicaSet 在數份數（〈Deployment：下單〉講過）。"
+     }
+    },
+    {
+     "title": "排班的挑機器",
+     "body": "排班的盯著「還沒分到機器的 Pod」，看哪台 worker 還有空的 CPU 和記憶體，挑一台，再把決定告訴櫃檯。",
+     "state": {
+      "on": [
+       "sched"
+      ],
+      "done": [
+       "api",
+       "etcd",
+       "ctrl"
+      ],
+      "flow": {
+       "sched>api": "go"
+      },
+      "data": {
+       "sched": "選 worker 2",
+       "etcd": "3 Pod 沒機器"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "kube-scheduler 會看新建立、還沒指定節點的 Pod，替每一個挑出最適合的節點，再把決定通知 API server，這個動作叫 binding（綁定）。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "決定寫進檔案室",
+     "body": "櫃檯把「哪個 Pod 放哪台」寫進檔案室。排班的到這裡就沒事了，它不起容器。",
+     "state": {
+      "on": [
+       "etcd"
+      ],
+      "done": [
+       "api",
+       "ctrl",
+       "sched"
+      ],
+      "flow": {
+       "api>etcd": "go"
+      },
+      "data": {
+       "etcd": "Pod→worker 2"
+      }
+     }
+    },
+    {
+     "title": "那台的 kubelet 起容器",
+     "body": "被選中那台的 kubelet 從櫃檯拿到分給自己的 Pod，叫容器執行環境把容器跑起來。",
+     "state": {
+      "on": [
+       "kubelet"
+      ],
+      "done": [
+       "api",
+       "etcd",
+       "ctrl",
+       "sched"
+      ],
+      "flow": {
+       "api>kubelet": "go"
+      },
+      "data": {
+       "etcd": "Pod→worker 2",
+       "kubelet": "起容器"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "kubelet 照 PodSpec（描述一個 Pod 的 YAML 或 JSON）工作，PodSpec 主要從 API server 來；它負責讓裡面描述的容器跑著而且健康。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "回報現況，迴圈繼續",
+     "body": "kubelet 把「跑起來了」回報給櫃檯，櫃檯寫進檔案室。巡邏的再比對一次：3 份對 3 份，不用動。之後少了一份，又從第 3 步開始。",
+     "state": {
+      "on": [
+       "api"
+      ],
+      "done": [
+       "cli",
+       "etcd",
+       "ctrl",
+       "sched",
+       "kubelet"
+      ],
+      "status": {
+       "kubelet": "ok"
+      },
+      "flow": {
+       "kubelet>api": "go"
+      },
+      "data": {
+       "etcd": "3 份在跑",
+       "kubelet": "3 份 Running"
+      },
+      "tags": {
+       "right": "單子 3 份＝現況 3 份"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

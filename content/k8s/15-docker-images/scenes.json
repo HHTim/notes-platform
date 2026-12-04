@@ -1,0 +1,314 @@
+{
+ "scenes": [
+  {
+   "id": "cache",
+   "title": "改一行程式碼，哪幾行要重跑",
+   "legend": "格子是 Dockerfile 的指令，照順序由左到右；「套件表」是 requirements.txt、「程式碼」是 app.py。後半段把 COPY app.py 搬到裝套件前面對照。",
+   "nodes": [
+    {
+     "id": "l1",
+     "label": "第 1 行"
+    },
+    {
+     "id": "l2",
+     "label": "第 2 行"
+    },
+    {
+     "id": "l3",
+     "label": "第 3 行"
+    },
+    {
+     "id": "l4",
+     "label": "第 4 行"
+    },
+    {
+     "id": "l5",
+     "label": "第 5 行"
+    },
+    {
+     "id": "l6",
+     "label": "第 6 行"
+    }
+   ],
+   "links": [
+    [
+     "l1",
+     "l2"
+    ],
+    [
+     "l2",
+     "l3"
+    ],
+    [
+     "l3",
+     "l4"
+    ],
+    [
+     "l4",
+     "l5"
+    ],
+    [
+     "l5",
+     "l6"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "第一次建置：每一行都跑",
+     "body": "上面那份 Dockerfile 第一次 <code>docker image build</code>，六行都要實際執行一次，結果存成快取。裝套件那行最花時間。",
+     "state": {
+      "done": [
+       "l1",
+       "l2",
+       "l3",
+       "l4",
+       "l5",
+       "l6"
+      ],
+      "flow": {
+       "l1>l2": "go",
+       "l2>l3": "go",
+       "l3>l4": "go",
+       "l4>l5": "go",
+       "l5>l6": "go"
+      },
+      "counts": {
+       "l1": "執行",
+       "l2": "執行",
+       "l3": "執行",
+       "l4": "執行",
+       "l5": "執行",
+       "l6": "執行"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 套件表",
+       "l4": "RUN pip",
+       "l5": "COPY 程式碼",
+       "l6": "CMD"
+      }
+     }
+    },
+    {
+     "title": "只改 app.py，再建一次",
+     "body": "前四行跟上次一樣：FROM、WORKDIR 指令沒變，requirements.txt 也沒變，所以裝套件那行直接用快取，不用重裝。",
+     "state": {
+      "on": [
+       "l4"
+      ],
+      "done": [
+       "l1",
+       "l2",
+       "l3"
+      ],
+      "status": {
+       "l1": "ok",
+       "l2": "ok",
+       "l3": "ok",
+       "l4": "ok"
+      },
+      "flow": {
+       "l1>l2": "go",
+       "l2>l3": "go",
+       "l3>l4": "go"
+      },
+      "counts": {
+       "l1": "用快取",
+       "l2": "用快取",
+       "l3": "用快取",
+       "l4": "用快取"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 套件表",
+       "l4": "RUN pip",
+       "l5": "COPY 程式碼",
+       "l6": "CMD"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "COPY 會依要複製的檔案算出一個校驗值（checksum），檔案一變，這行的快取就失效。<a class=\"fixsrc\" href=\"https://docs.docker.com/build/cache/invalidation/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "第 5 行：程式碼變了，快取失效",
+     "body": "<code>COPY app.py .</code> 要複製的檔案變了，這行重跑。",
+     "state": {
+      "on": [
+       "l5"
+      ],
+      "done": [
+       "l1",
+       "l2",
+       "l3",
+       "l4"
+      ],
+      "status": {
+       "l1": "ok",
+       "l2": "ok",
+       "l3": "ok",
+       "l4": "ok",
+       "l5": "bad"
+      },
+      "flow": {
+       "l4>l5": "go"
+      },
+      "counts": {
+       "l1": "用快取",
+       "l2": "用快取",
+       "l3": "用快取",
+       "l4": "用快取",
+       "l5": "重跑"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 套件表",
+       "l4": "RUN pip",
+       "l5": "COPY 程式碼",
+       "l6": "CMD"
+      }
+     }
+    },
+    {
+     "title": "失效之後的每一行都重跑",
+     "body": "某一行快取失效，後面每一行都要重建，所以 CMD 也重跑。不過它排在最後，重跑的只有最便宜的兩行。",
+     "state": {
+      "on": [
+       "l6"
+      ],
+      "done": [
+       "l1",
+       "l2",
+       "l3",
+       "l4",
+       "l5"
+      ],
+      "status": {
+       "l1": "ok",
+       "l2": "ok",
+       "l3": "ok",
+       "l4": "ok",
+       "l5": "bad",
+       "l6": "bad"
+      },
+      "flow": {
+       "l5>l6": "go"
+      },
+      "counts": {
+       "l1": "用快取",
+       "l2": "用快取",
+       "l3": "用快取",
+       "l4": "用快取",
+       "l5": "重跑",
+       "l6": "重跑"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 套件表",
+       "l4": "RUN pip",
+       "l5": "COPY 程式碼",
+       "l6": "CMD"
+      },
+      "tags": {
+       "right": "裝套件那行留住了"
+      }
+     }
+    },
+    {
+     "title": "反過來寫：程式碼放前面",
+     "body": "同樣的指令，把 <code>COPY app.py</code> 移到第 3 行、排在裝套件前面。第一次建置一樣六行都跑。",
+     "state": {
+      "done": [
+       "l1",
+       "l2",
+       "l3",
+       "l4",
+       "l5",
+       "l6"
+      ],
+      "flow": {
+       "l1>l2": "go",
+       "l2>l3": "go",
+       "l3>l4": "go",
+       "l4>l5": "go",
+       "l5>l6": "go"
+      },
+      "counts": {
+       "l1": "執行",
+       "l2": "執行",
+       "l3": "執行",
+       "l4": "執行",
+       "l5": "執行",
+       "l6": "執行"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 程式碼",
+       "l4": "COPY 套件表",
+       "l5": "RUN pip",
+       "l6": "CMD"
+      }
+     }
+    },
+    {
+     "title": "再改 app.py：連裝套件都重跑",
+     "body": "這次失效的是第 3 行，後面第 4〜6 行全部跟著重建，requirements.txt 明明沒變，套件還是重裝一次。",
+     "state": {
+      "on": [
+       "l5"
+      ],
+      "done": [
+       "l1",
+       "l2",
+       "l3",
+       "l4",
+       "l6"
+      ],
+      "status": {
+       "l1": "ok",
+       "l2": "ok",
+       "l3": "bad",
+       "l4": "bad",
+       "l5": "bad",
+       "l6": "bad"
+      },
+      "flow": {
+       "l3>l4": "go",
+       "l4>l5": "go",
+       "l5>l6": "go"
+      },
+      "counts": {
+       "l1": "用快取",
+       "l2": "用快取",
+       "l3": "重跑",
+       "l4": "重跑",
+       "l5": "重跑",
+       "l6": "重跑"
+      },
+      "data": {
+       "l1": "FROM",
+       "l2": "WORKDIR",
+       "l3": "COPY 程式碼",
+       "l4": "COPY 套件表",
+       "l5": "RUN pip",
+       "l6": "CMD"
+      },
+      "tags": {
+       "right": "每改一次就重裝套件"
+      }
+     },
+     "note": {
+      "label": "答題開場",
+      "text": "快取是一行接一行比對，某行失效後面全部重建；所以變動少的放前面、常改的程式碼放最後。"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,229 @@
+{
+ "scenes": [
+  {
+   "id": "svc-rule",
+   "title": "Service 是發到每台的規則，Pod 換位子時名單跟著換",
+   "legend": "位址照上面那張圖；後端 Pod 重開後的新位址 10.1.7.5 是示意用。",
+   "nodes": [
+    {
+     "id": "brain",
+     "label": "大腦",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "px1",
+     "label": "Node 1 轉發表",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "px2",
+     "label": "Node 2 轉發表",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "fe",
+     "label": "前端 Pod",
+     "row": 2,
+     "col": 0
+    },
+    {
+     "id": "be",
+     "label": "後端 Pod",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "brain",
+     "px1"
+    ],
+    [
+     "brain",
+     "px2"
+    ],
+    [
+     "fe",
+     "px1"
+    ],
+    [
+     "px1",
+     "be"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "寫一筆 Service：backend",
+     "body": "Service 不是機器，是存在檔案室（etcd）的一筆規則：名字 <code>backend</code> 對到帶某個標籤的那組 Pod。",
+     "state": {
+      "on": [
+       "brain"
+      ],
+      "data": {
+       "brain": "backend 規則",
+       "be": "10.1.4.3"
+      }
+     }
+    },
+    {
+     "title": "名單發到每一台",
+     "body": "大腦把這筆規則和後端名單發到每一台機器，由那台的 kube-proxy 寫進網路轉發表。Node 1、Node 2 都有一份一樣的。",
+     "state": {
+      "on": [
+       "px1",
+       "px2"
+      ],
+      "done": [
+       "brain"
+      ],
+      "flow": {
+       "brain>px1": "go",
+       "brain>px2": "go"
+      },
+      "data": {
+       "brain": "backend 規則",
+       "px1": "→10.1.4.3 等",
+       "px2": "→10.1.4.3 等",
+       "be": "10.1.4.3"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "每台的 kube-proxy 盯著控制平面裡 Service 與 EndpointSlice（這個 Service 現在指到哪幾個 Pod 的清單）的新增與移除，再設定這台機器，把送往 Service 的流量轉到其中一個後端。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/reference/networking/virtual-ips/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "前端呼叫 http://backend",
+     "body": "前端 Pod 只認名字，不記後端的位址。請求先碰到的是自己這台的轉發表，不是哪一台「Service 伺服器」。",
+     "state": {
+      "on": [
+       "px1"
+      ],
+      "done": [
+       "brain",
+       "fe"
+      ],
+      "flow": {
+       "fe>px1": "go"
+      },
+      "data": {
+       "px1": "查 backend",
+       "px2": "→10.1.4.3 等",
+       "be": "10.1.4.3"
+      }
+     }
+    },
+    {
+     "title": "直送後端 Pod",
+     "body": "轉發表當場把目的地換成其中一個後端 Pod 的位址，請求直接送過去。中間沒有經過任何一台叫 Service 的機器。",
+     "state": {
+      "on": [
+       "be"
+      ],
+      "done": [
+       "brain",
+       "fe",
+       "px1"
+      ],
+      "status": {
+       "be": "ok"
+      },
+      "flow": {
+       "px1>be": "go"
+      },
+      "data": {
+       "px1": "→10.1.4.3",
+       "px2": "→10.1.4.3 等",
+       "be": "10.1.4.3"
+      },
+      "tags": {
+       "right": "直送，沒有中間人"
+      }
+     }
+    },
+    {
+     "title": "後端 Pod 重開，位址換了",
+     "body": "Pod 隨時會重開、換位子。新的那份拿到新的位址，舊的 10.1.4.3 已經不在了。",
+     "state": {
+      "on": [
+       "be"
+      ],
+      "done": [
+       "brain",
+       "fe"
+      ],
+      "status": {
+       "be": "bad"
+      },
+      "data": {
+       "px1": "→10.1.4.3 等",
+       "px2": "→10.1.4.3 等",
+       "be": "10.1.7.5"
+      },
+      "tags": {
+       "right": "名單還是舊的"
+      }
+     }
+    },
+    {
+     "title": "大腦更新名單，每台跟著改",
+     "body": "大腦把新的後端名單再發一次，每一台的 kube-proxy 改寫自己的轉發表。<code>backend</code> 這個名字和規則本身都沒變。",
+     "state": {
+      "on": [
+       "px1",
+       "px2"
+      ],
+      "done": [
+       "brain"
+      ],
+      "flow": {
+       "brain>px1": "go",
+       "brain>px2": "go"
+      },
+      "data": {
+       "brain": "backend 規則",
+       "px1": "→10.1.7.5 等",
+       "px2": "→10.1.7.5 等",
+       "be": "10.1.7.5"
+      }
+     }
+    },
+    {
+     "title": "前端照樣呼叫 backend",
+     "body": "前端的程式碼一行都不用改，還是打 <code>http://backend</code>，這次被轉到新的位址。",
+     "state": {
+      "on": [
+       "be"
+      ],
+      "done": [
+       "brain",
+       "fe",
+       "px1"
+      ],
+      "status": {
+       "be": "ok"
+      },
+      "flow": {
+       "px1>be": "go"
+      },
+      "data": {
+       "px1": "→10.1.7.5",
+       "px2": "→10.1.7.5 等",
+       "be": "10.1.7.5"
+      },
+      "tags": {
+       "right": "名字不變，名單在換"
+      }
+     },
+     "note": {
+      "label": "答題開場",
+      "text": "Service 是一個不變的名字加一份會更新的後端名單；名單由每台的 kube-proxy 寫進轉發表，請求從呼叫方那台直接送到 Pod。"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,214 @@
+{
+ "scenes": [
+  {
+   "id": "hpa",
+   "title": "HPA 怎麼算出要幾份",
+   "legend": "照上面那份 HPA：minReplicas 3、maxReplicas 35、CPU 目標 80%。各步的 CPU 用量是示意用。",
+   "nodes": [
+    {
+     "id": "met",
+     "label": "CPU 指標"
+    },
+    {
+     "id": "hpa",
+     "label": "HPA"
+    },
+    {
+     "id": "dep",
+     "label": "Deployment"
+    },
+    {
+     "id": "pods",
+     "label": "Pod"
+    }
+   ],
+   "links": [
+    [
+     "met",
+     "hpa"
+    ],
+    [
+     "hpa",
+     "dep"
+    ],
+    [
+     "dep",
+     "pods"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "HPA 接手份數：2 變 3",
+     "body": "Deployment 寫 <code>replicas: 2</code>，HPA 寫 <code>minReplicas: 3</code>。HPA 接手之後把份數拉到下限 3，Deployment 那個 2 就不算數了。",
+     "state": {
+      "on": [
+       "dep"
+      ],
+      "done": [
+       "hpa"
+      ],
+      "flow": {
+       "hpa>dep": "go"
+      },
+      "data": {
+       "hpa": "下限 3",
+       "dep": "2 → 3",
+       "pods": "3 份"
+      }
+     }
+    },
+    {
+     "title": "定期看一次指標",
+     "body": "HPA 不是隨時在看，是每隔一段時間（預設 15 秒）查一次。CPU 用量是拿每份 Pod 實際用量除以它的 requests 算百分比，所以沒設 requests 就算不出來。3 份平均 80%，剛好等於目標，不動。",
+     "state": {
+      "on": [
+       "hpa"
+      ],
+      "done": [
+       "met"
+      ],
+      "flow": {
+       "met>hpa": "go"
+      },
+      "data": {
+       "met": "平均 80%",
+       "hpa": "80÷80＝1",
+       "dep": "3 份",
+       "pods": "3 份"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "查詢間隔由 kube-controller-manager 的 <code>--horizontal-pod-autoscaler-sync-period</code> 決定，預設 15 秒；用量的百分比是相對於容器的 requests 算的。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "流量變大：平均 120%",
+     "body": "公式是「目前份數 × 目前值 ÷ 目標值」再無條件進位：3 × 120 ÷ 80 ＝ 4.5，進位成 5。",
+     "state": {
+      "on": [
+       "hpa"
+      ],
+      "done": [
+       "met"
+      ],
+      "flow": {
+       "met>hpa": "go"
+      },
+      "data": {
+       "met": "平均 120%",
+       "hpa": "3×1.5→5",
+       "dep": "3 份",
+       "pods": "3 份"
+      }
+     },
+     "note": {
+      "label": "公式要會寫",
+      "text": "desiredReplicas ＝ ceil( currentReplicas × currentMetricValue ÷ desiredMetricValue )；比值離 1 不到 0.1（預設容忍範圍）時不調整。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "改 Deployment 的份數，多開 2 份",
+     "body": "HPA 只改 Deployment 的份數，開 Pod 的還是 Deployment。份數變 5，新開 2 份。",
+     "state": {
+      "on": [
+       "pods"
+      ],
+      "done": [
+       "hpa",
+       "dep"
+      ],
+      "flow": {
+       "hpa>dep": "go",
+       "dep>pods": "go"
+      },
+      "data": {
+       "met": "平均 120%",
+       "hpa": "要 5 份",
+       "dep": "3 → 5",
+       "pods": "5 份"
+      }
+     }
+    },
+    {
+     "title": "流量退了：算出來要縮",
+     "body": "CPU 掉到平均 30%：5 × 30 ÷ 80 ＝ 1.875，進位成 2，但不能低於下限 3。",
+     "state": {
+      "on": [
+       "hpa"
+      ],
+      "done": [
+       "met"
+      ],
+      "flow": {
+       "met>hpa": "go"
+      },
+      "data": {
+       "met": "平均 30%",
+       "hpa": "算出 2→3",
+       "dep": "5 份",
+       "pods": "5 份"
+      }
+     }
+    },
+    {
+     "title": "縮小要先等一陣子",
+     "body": "縮小不會馬上做。HPA 會看過去一段時間（預設 5 分鐘）裡算出的所有建議，取最大的那個；這段期間只要有一次算出 5，就維持 5。等 5 分鐘裡的建議都是 3，才縮。",
+     "state": {
+      "on": [
+       "hpa"
+      ],
+      "done": [
+       "met",
+       "dep",
+       "pods"
+      ],
+      "data": {
+       "met": "平均 30%",
+       "hpa": "等 5 分鐘",
+       "dep": "5 份",
+       "pods": "5 份"
+      },
+      "tags": {
+       "right": "防止份數忽大忽小"
+      }
+     },
+     "note": {
+      "label": "補充",
+      "text": "這段時間由 <code>--horizontal-pod-autoscaler-downscale-stabilization</code> 決定，預設 5 分鐘。<a class=\"fixsrc\" href=\"https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "縮回下限 3 份",
+     "body": "穩定期過了，HPA 把份數改成 3，Deployment 收掉 2 份。往上也有天花板：算出來超過 35，也只開到 35。",
+     "state": {
+      "on": [
+       "pods"
+      ],
+      "done": [
+       "hpa",
+       "dep"
+      ],
+      "flow": {
+       "hpa>dep": "go",
+       "dep>pods": "go"
+      },
+      "data": {
+       "met": "平均 30%",
+       "hpa": "要 3 份",
+       "dep": "5 → 3",
+       "pods": "3 份"
+      },
+      "tags": {
+       "right": "上下限 3〜35"
+      }
+     },
+     "note": {
+      "label": "追問",
+      "text": "HPA 有三個前提：指標拿得到、容器有設合理的 requests、程式多開幾份也沒問題。"
+     }
+    }
+   ]
+  }
+ ]
+}
