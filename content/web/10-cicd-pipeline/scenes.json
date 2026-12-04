@@ -1,0 +1,661 @@
+{
+ "scenes": [
+  {
+   "id": "pipe",
+   "title": "一次推送跑完整條管線",
+   "legend": "Java 後端的例子，commit 編號是示意用。綠框是這一格通過，紅框是失敗。",
+   "nodes": [
+    {
+     "id": "build",
+     "label": "建置"
+    },
+    {
+     "id": "test",
+     "label": "測試"
+    },
+    {
+     "id": "lint",
+     "label": "靜態檢查"
+    },
+    {
+     "id": "scan",
+     "label": "安全掃描"
+    },
+    {
+     "id": "img",
+     "label": "打映像檔"
+    },
+    {
+     "id": "reg",
+     "label": "registry"
+    },
+    {
+     "id": "stg",
+     "label": "測試環境"
+    },
+    {
+     "id": "ok",
+     "label": "人工核准"
+    },
+    {
+     "id": "prod",
+     "label": "正式環境"
+    }
+   ],
+   "links": [
+    [
+     "build",
+     "test"
+    ],
+    [
+     "test",
+     "lint"
+    ],
+    [
+     "lint",
+     "scan"
+    ],
+    [
+     "scan",
+     "img"
+    ],
+    [
+     "img",
+     "reg"
+    ],
+    [
+     "reg",
+     "stg"
+    ],
+    [
+     "stg",
+     "ok"
+    ],
+    [
+     "ok",
+     "prod"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "push 觸發，先建置",
+     "body": "推上 commit <code>3f9c2a1</code>，管線自動開始。第一格建置執行 <code>mvn -B package</code>，把原始碼打成 jar。",
+     "state": {
+      "on": [
+       "build"
+      ],
+      "status": {
+       "build": "ok"
+      },
+      "data": {
+       "build": "jar"
+      },
+      "tags": {
+       "left": "commit 3f9c2a1"
+      }
+     }
+    },
+    {
+     "title": "測試失敗，後面全部不跑",
+     "body": "第二格跑單元與整合測試，有一個失敗就停。後面的格子都不會跑，這個版本不會打成映像檔，也不會上任何環境。",
+     "state": {
+      "on": [
+       "test"
+      ],
+      "done": [
+       "build"
+      ],
+      "off": [
+       "lint",
+       "scan",
+       "img",
+       "reg",
+       "stg",
+       "ok",
+       "prod"
+      ],
+      "flow": {
+       "build>test": "go"
+      },
+      "status": {
+       "build": "ok",
+       "test": "bad"
+      },
+      "data": {
+       "build": "jar",
+       "test": "1 個失敗"
+      },
+      "tags": {
+       "left": "commit 3f9c2a1",
+       "right": "這次不會上線"
+      }
+     }
+    },
+    {
+     "title": "修好再推，整條重來",
+     "body": "修好測試再推一次 <code>7d41e08</code>，管線從第一格重新跑。這次建置、測試都通過。",
+     "state": {
+      "on": [
+       "test"
+      ],
+      "done": [
+       "build"
+      ],
+      "flow": {
+       "build>test": "go"
+      },
+      "status": {
+       "build": "ok",
+       "test": "ok"
+      },
+      "data": {
+       "build": "jar",
+       "test": "全部通過"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "靜態檢查",
+     "body": "不執行程式，直接讀程式碼找問題：格式不一致、可能的空指標這類常見寫錯。",
+     "state": {
+      "on": [
+       "lint"
+      ],
+      "done": [
+       "build",
+       "test"
+      ],
+      "flow": {
+       "test>lint": "go"
+      },
+      "status": {
+       "build": "ok",
+       "test": "ok",
+       "lint": "ok"
+      },
+      "data": {
+       "build": "jar",
+       "test": "全部通過"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "安全掃描",
+     "body": "找出有已知弱點的相依套件、不小心寫進程式的密碼。這一格沒過，有問題的版本就進不了 registry，後面的人拿不到。",
+     "state": {
+      "on": [
+       "scan"
+      ],
+      "done": [
+       "build",
+       "test",
+       "lint"
+      ],
+      "flow": {
+       "lint>scan": "go"
+      },
+      "status": {
+       "build": "ok",
+       "test": "ok",
+       "lint": "ok",
+       "scan": "ok"
+      },
+      "data": {
+       "build": "jar",
+       "test": "全部通過"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "打映像檔",
+     "body": "<code>docker build</code> 把 jar 和執行環境包成容器映像檔，標籤用 commit 編號 <code>7d41e08</code>，查得回是哪一版程式。前段到這裡是持續整合（CI）。",
+     "state": {
+      "on": [
+       "img"
+      ],
+      "done": [
+       "build",
+       "test",
+       "lint",
+       "scan"
+      ],
+      "flow": {
+       "scan>img": "go"
+      },
+      "status": {
+       "build": "ok",
+       "test": "ok",
+       "lint": "ok",
+       "scan": "ok"
+      },
+      "data": {
+       "img": ":7d41e08"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "推上 registry",
+     "body": "映像檔放進映像檔倉庫（registry），後面每個環境都從這裡拿同一個。",
+     "state": {
+      "on": [
+       "reg"
+      ],
+      "done": [
+       "img"
+      ],
+      "flow": {
+       "img>reg": "go"
+      },
+      "data": {
+       "img": ":7d41e08",
+       "reg": ":7d41e08"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "部署到測試環境",
+     "body": "測試環境（staging）換上 <code>:7d41e08</code>，用測試環境的設定跑起來，給人驗證。",
+     "state": {
+      "on": [
+       "stg"
+      ],
+      "done": [
+       "img",
+       "reg"
+      ],
+      "flow": {
+       "reg>stg": "go"
+      },
+      "data": {
+       "img": ":7d41e08",
+       "reg": ":7d41e08",
+       "stg": ":7d41e08"
+      },
+      "tags": {
+       "left": "commit 7d41e08"
+      }
+     }
+    },
+    {
+     "title": "等人按核准",
+     "body": "到正式環境前停在這一格，有權限的人按下核准才往下。通過的版本隨時可以上線、但要有人決定，這叫持續交付。",
+     "state": {
+      "on": [
+       "ok"
+      ],
+      "done": [
+       "img",
+       "reg",
+       "stg"
+      ],
+      "flow": {
+       "stg>ok": "go"
+      },
+      "data": {
+       "img": ":7d41e08",
+       "reg": ":7d41e08",
+       "stg": ":7d41e08",
+       "ok": "等待中"
+      },
+      "tags": {
+       "left": "持續交付"
+      }
+     }
+    },
+    {
+     "title": "上正式環境：同一個映像檔",
+     "body": "核准後正式環境換上同一個 <code>:7d41e08</code>，只換成正式環境的設定，不重新建置。測試環境驗證過的，就是正式環境跑的。",
+     "state": {
+      "on": [
+       "prod"
+      ],
+      "done": [
+       "img",
+       "reg",
+       "stg",
+       "ok"
+      ],
+      "flow": {
+       "ok>prod": "go"
+      },
+      "status": {
+       "ok": "ok",
+       "prod": "ok"
+      },
+      "data": {
+       "img": ":7d41e08",
+       "reg": ":7d41e08",
+       "stg": ":7d41e08",
+       "ok": "已核准",
+       "prod": ":7d41e08"
+      },
+      "tags": {
+       "left": "commit 7d41e08",
+       "right": "同一份成品一路送到底"
+      }
+     },
+     "note": {
+      "label": "持續部署",
+      "text": "拿掉「人工核准」這一格，全部檢查通過就自動上正式環境，叫持續部署。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "gitops",
+   "title": "部署到叢集：推，或是 GitOps 拉",
+   "legend": "前四步是推，後面是拉。映像檔標籤與副本數是示意用。",
+   "nodes": [
+    {
+     "id": "ci",
+     "label": "CI/CD 管線",
+     "row": 0
+    },
+    {
+     "id": "reg",
+     "label": "registry",
+     "row": 0
+    },
+    {
+     "id": "cfg",
+     "label": "設定 Git repo",
+     "row": 1
+    },
+    {
+     "id": "argo",
+     "label": "Argo CD",
+     "row": 1
+    },
+    {
+     "id": "k8s",
+     "label": "叢集裡的應用",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "ci",
+     "reg"
+    ],
+    [
+     "ci",
+     "k8s"
+    ],
+    [
+     "reg",
+     "k8s"
+    ],
+    [
+     "ci",
+     "cfg"
+    ],
+    [
+     "cfg",
+     "argo"
+    ],
+    [
+     "argo",
+     "k8s"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "推：先把映像檔推上 registry",
+     "body": "兩種做法的開頭一樣：管線建好映像檔 <code>:7d41e08</code>，推上 registry。",
+     "state": {
+      "on": [
+       "ci",
+       "reg"
+      ],
+      "off": [
+       "cfg",
+       "argo"
+      ],
+      "flow": {
+       "ci>reg": "go"
+      },
+      "data": {
+       "reg": ":7d41e08",
+       "k8s": ":3f9c2a1"
+      },
+      "tags": {
+       "left": "推（push）"
+      }
+     }
+    },
+    {
+     "title": "推：管線自己連進叢集",
+     "body": "管線最後一步執行 <code>kubectl set image</code>（或 <code>kubectl apply -f</code>），從外面打進叢集，把應用改成新標籤。所以管線手上要有能改叢集的憑證。",
+     "state": {
+      "on": [
+       "ci",
+       "k8s"
+      ],
+      "off": [
+       "cfg",
+       "argo"
+      ],
+      "flow": {
+       "ci>k8s": "go"
+      },
+      "data": {
+       "ci": "握有叢集憑證",
+       "reg": ":7d41e08",
+       "k8s": "改成 :7d41e08"
+      },
+      "tags": {
+       "left": "推（push）"
+      }
+     }
+    },
+    {
+     "title": "叢集照標籤去拉映像檔",
+     "body": "叢集的節點照新標籤去 registry 下載映像檔，換上新版。這一步推和拉都一樣。",
+     "state": {
+      "on": [
+       "reg",
+       "k8s"
+      ],
+      "off": [
+       "cfg",
+       "argo"
+      ],
+      "flow": {
+       "reg>k8s": "go"
+      },
+      "status": {
+       "k8s": "ok"
+      },
+      "data": {
+       "ci": "握有叢集憑證",
+       "reg": ":7d41e08",
+       "k8s": ":7d41e08"
+      },
+      "tags": {
+       "left": "推（push）"
+      }
+     }
+    },
+    {
+     "title": "推的顧慮",
+     "body": "推簡單直接，但叢集的權限交給了外部的 CI 平台。CI 平台的憑證外洩，等於叢集的門被打開。",
+     "state": {
+      "on": [
+       "ci"
+      ],
+      "off": [
+       "cfg",
+       "argo"
+      ],
+      "status": {
+       "ci": "bad"
+      },
+      "data": {
+       "ci": "握有叢集憑證",
+       "reg": ":7d41e08",
+       "k8s": ":7d41e08"
+      },
+      "tags": {
+       "left": "推（push）",
+       "right": "權限在叢集外面"
+      }
+     }
+    },
+    {
+     "title": "拉：管線只改 Git",
+     "body": "換成 GitOps。管線一樣推映像檔，但不碰叢集，只在「放部署設定的 Git repo」改映像檔標籤，送出一個 commit。",
+     "state": {
+      "on": [
+       "ci",
+       "cfg"
+      ],
+      "flow": {
+       "ci>cfg": "go"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "image :7d41e08",
+       "k8s": ":3f9c2a1"
+      },
+      "tags": {
+       "left": "拉（GitOps）"
+      }
+     }
+    },
+    {
+     "title": "Argo CD 比對：不一致",
+     "body": "叢集裡的 Argo CD 持續拿 Git 裡的目標狀態跟正在跑的應用比對。Git 寫 :7d41e08、叢集跑 :3f9c2a1，不一致就標成 OutOfSync。",
+     "state": {
+      "on": [
+       "argo",
+       "cfg"
+      ],
+      "flow": {
+       "cfg>argo": "go"
+      },
+      "status": {
+       "argo": "bad"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "image :7d41e08",
+       "argo": "OutOfSync",
+       "k8s": ":3f9c2a1"
+      },
+      "tags": {
+       "left": "拉（GitOps）"
+      }
+     }
+    },
+    {
+     "title": "同步：從叢集裡面改",
+     "body": "Argo CD 在叢集裡把應用改成 Git 寫的樣子，節點再去 registry 拉 :7d41e08。改叢集的權限一直留在叢集裡。",
+     "state": {
+      "on": [
+       "argo",
+       "k8s"
+      ],
+      "done": [
+       "cfg"
+      ],
+      "flow": {
+       "argo>k8s": "go",
+       "reg>k8s": "go"
+      },
+      "status": {
+       "argo": "ok",
+       "k8s": "ok"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "image :7d41e08",
+       "argo": "Synced",
+       "k8s": ":7d41e08"
+      },
+      "tags": {
+       "left": "拉（GitOps）"
+      }
+     }
+    },
+    {
+     "title": "有人繞過流程",
+     "body": "有人直接用 kubectl 把正式環境的副本數從 3 改成 5。Git 裡還是 3，Argo CD 比對出差異，又標成 OutOfSync。",
+     "state": {
+      "on": [
+       "k8s",
+       "argo"
+      ],
+      "status": {
+       "argo": "bad",
+       "k8s": "bad"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "副本 3",
+       "argo": "OutOfSync",
+       "k8s": "副本 5"
+      },
+      "tags": {
+       "left": "拉（GitOps）",
+       "right": "Git 才是依據"
+      }
+     }
+    },
+    {
+     "title": "同步回 Git 的樣子",
+     "body": "按下同步，應用改回 Git 寫的副本 3。要改副本數，正確做法是改 Git、走審核，不是直接改叢集。",
+     "state": {
+      "on": [
+       "argo",
+       "k8s"
+      ],
+      "done": [
+       "cfg"
+      ],
+      "flow": {
+       "argo>k8s": "go"
+      },
+      "status": {
+       "argo": "ok",
+       "k8s": "ok"
+      },
+      "data": {
+       "ci": "沒有叢集憑證",
+       "reg": ":7d41e08",
+       "cfg": "副本 3",
+       "argo": "Synced",
+       "k8s": "副本 3"
+      },
+      "tags": {
+       "left": "拉（GitOps）",
+       "right": "Git commit＝部署紀錄"
+      }
+     },
+     "note": {
+      "label": "自動改回要另外開",
+      "text": "開了自動同步，Git 一變就會同步；但直接改叢集造成的差異，預設不會觸發自動同步，要再開自我修復（self-heal）才會自動改回。<a class=\"fixsrc\" href=\"https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    }
+   ]
+  }
+ ]
+}

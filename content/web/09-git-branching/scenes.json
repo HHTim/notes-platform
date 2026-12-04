@@ -1,0 +1,502 @@
+{
+ "scenes": [
+  {
+   "id": "areas",
+   "title": "一個檔案走過三個區域",
+   "legend": "照上面實際執行的那段：fee.txt 從新檔案、add、commit，到改第二次，最後是 add 完又改的坑。格子裡是該區域目前放的版本。",
+   "nodes": [
+    {
+     "id": "wt",
+     "label": "工作目錄"
+    },
+    {
+     "id": "st",
+     "label": "暫存區"
+    },
+    {
+     "id": "repo",
+     "label": "儲存庫"
+    }
+   ],
+   "links": [
+    [
+     "wt",
+     "st"
+    ],
+    [
+     "st",
+     "repo"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "新檔案：Git 還沒追蹤",
+     "body": "<code>echo \"轉帳手續費 10 元\" &gt; fee.txt</code> 只動到工作目錄。暫存區是空的、儲存庫還沒有任何 commit，<code>git status</code> 把 fee.txt 列在 Untracked files。",
+     "state": {
+      "on": [
+       "wt"
+      ],
+      "data": {
+       "wt": "fee.txt 新檔",
+       "st": "空",
+       "repo": "沒有 commit"
+      },
+      "tags": {
+       "left": "Untracked files"
+      }
+     }
+    },
+    {
+     "title": "git add：放進紙箱",
+     "body": "<code>git add fee.txt</code> 把工作目錄這一刻的內容複製一份到暫存區。<code>git status</code> 改列在 Changes to be committed。",
+     "state": {
+      "on": [
+       "st"
+      ],
+      "done": [
+       "wt"
+      ],
+      "flow": {
+       "wt>st": "go"
+      },
+      "data": {
+       "wt": "10 元",
+       "st": "10 元",
+       "repo": "沒有 commit"
+      },
+      "tags": {
+       "left": "Changes to be committed"
+      }
+     }
+    },
+    {
+     "title": "git commit：封箱寄出",
+     "body": "<code>git commit</code> 把暫存區原樣存成一張快照，得到 commit <code>08f3932</code>。存進儲存庫的快照之後不會再變。",
+     "state": {
+      "on": [
+       "repo"
+      ],
+      "done": [
+       "wt",
+       "st"
+      ],
+      "flow": {
+       "st>repo": "go"
+      },
+      "status": {
+       "repo": "ok"
+      },
+      "data": {
+       "wt": "10 元",
+       "st": "10 元",
+       "repo": "08f3932"
+      },
+      "tags": {
+       "left": "git log：08f3932"
+      }
+     }
+    },
+    {
+     "title": "再改一次檔案",
+     "body": "<code>echo \"跨行手續費 15 元\" &gt;&gt; fee.txt</code> 又只動到工作目錄。<code>git status --short</code> 顯示 <code> M</code>：M 在右欄，意思是工作目錄跟暫存區不一樣了。",
+     "state": {
+      "on": [
+       "wt"
+      ],
+      "data": {
+       "wt": "+跨行 15 元",
+       "st": "10 元",
+       "repo": "08f3932"
+      },
+      "tags": {
+       "left": "status --short：「 M」",
+       "right": "git diff 看得到這行"
+      }
+     }
+    },
+    {
+     "title": "add 之後：M 換到左欄",
+     "body": "再 <code>git add</code>，暫存區跟上工作目錄。M 移到左欄（<code>M </code>），代表暫存區跟最新 commit 不一樣。這時不加參數的 <code>git diff</code> 是空的，要用 <code>git diff --staged</code> 才看得到這次要存的內容。",
+     "state": {
+      "on": [
+       "st"
+      ],
+      "done": [
+       "wt"
+      ],
+      "flow": {
+       "wt>st": "go"
+      },
+      "data": {
+       "wt": "+跨行 15 元",
+       "st": "+跨行 15 元",
+       "repo": "08f3932"
+      },
+      "tags": {
+       "left": "status --short：「M 」",
+       "right": "git diff 空、--staged 有"
+      }
+     }
+    },
+    {
+     "title": "第二個 commit",
+     "body": "<code>git commit</code> 得到 <code>ae9db02</code>。<code>git log --oneline</code> 由新到舊列出 ae9db02、08f3932，三個區域又一致了。",
+     "state": {
+      "on": [
+       "repo"
+      ],
+      "done": [
+       "wt",
+       "st"
+      ],
+      "flow": {
+       "st>repo": "go"
+      },
+      "status": {
+       "repo": "ok"
+      },
+      "data": {
+       "wt": "+跨行 15 元",
+       "st": "+跨行 15 元",
+       "repo": "ae9db02"
+      },
+      "tags": {
+       "left": "git log：ae9db02、08f3932"
+      }
+     }
+    },
+    {
+     "title": "常踩的坑：add 完又改",
+     "body": "把檔案改成第二版（v2）後 add，暫存區放的是 v2。接著又改成第三版（v3），但沒有再 add。",
+     "state": {
+      "on": [
+       "wt"
+      ],
+      "done": [
+       "st"
+      ],
+      "data": {
+       "wt": "v3",
+       "st": "v2",
+       "repo": "ae9db02"
+      },
+      "tags": {
+       "left": "v3 只在工作目錄"
+      }
+     }
+    },
+    {
+     "title": "commit 存的是暫存區",
+     "body": "這時 commit，存進去的是暫存區的 v2，不是工作目錄的 v3。commit 完 <code>git status</code> 仍顯示檔案已修改，因為 v3 還留在工作目錄。",
+     "state": {
+      "on": [
+       "repo",
+       "wt"
+      ],
+      "done": [
+       "st"
+      ],
+      "flow": {
+       "st>repo": "go"
+      },
+      "status": {
+       "repo": "ok",
+       "wt": "bad"
+      },
+      "data": {
+       "wt": "v3（沒進去）",
+       "st": "v2",
+       "repo": "新 commit：v2"
+      },
+      "tags": {
+       "left": "git status：modified"
+      }
+     },
+     "note": {
+      "label": "一句話",
+      "text": "git add 放進暫存區，git commit 存暫存區。要把 v3 存進去，就再 add 一次再 commit。"
+     }
+    }
+   ]
+  },
+  {
+   "id": "remote",
+   "title": "fetch、pull、push：兩台電腦怎麼同步",
+   "legend": "照上面實際執行的那段：本機資料夾假裝成遠端 origin，再複製一份當同事的電腦。格子裡是那個分支指向的 commit。",
+   "nodes": [
+    {
+     "id": "mate",
+     "label": "同事的 main",
+     "row": 0
+    },
+    {
+     "id": "remote",
+     "label": "遠端 origin",
+     "row": 0
+    },
+    {
+     "id": "me",
+     "label": "自己的 main",
+     "row": 1
+    },
+    {
+     "id": "track",
+     "label": "origin/main",
+     "row": 1
+    }
+   ],
+   "links": [
+    [
+     "mate",
+     "remote"
+    ],
+    [
+     "remote",
+     "track"
+    ],
+    [
+     "track",
+     "me"
+    ],
+    [
+     "me",
+     "remote"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "第一次推上去",
+     "body": "<code>git push -u origin main</code> 把 main 推到遠端，<code>-u</code> 讓自己的 main 追蹤 origin/main。<code>origin/main</code> 是遠端追蹤分支，像一張書籤，記錄上次連線時遠端的 main 在哪。",
+     "state": {
+      "on": [
+       "me",
+       "remote",
+       "track"
+      ],
+      "flow": {
+       "me>remote": "go"
+      },
+      "data": {
+       "me": "3191e26",
+       "remote": "3191e26",
+       "track": "3191e26"
+      },
+      "tags": {
+       "left": "set up to track 'origin/main'"
+      }
+     }
+    },
+    {
+     "title": "同事 clone、commit、push",
+     "body": "同事複製一份，新增夜間批次並 push。遠端的 main 往前到 <code>c64d654</code>；自己電腦上的書籤還停在舊的地方，因為沒有連線。",
+     "state": {
+      "on": [
+       "mate",
+       "remote"
+      ],
+      "flow": {
+       "mate>remote": "go"
+      },
+      "data": {
+       "mate": "c64d654",
+       "remote": "c64d654",
+       "me": "3191e26",
+       "track": "3191e26"
+      }
+     }
+    },
+    {
+     "title": "git status 說 up to date",
+     "body": "這時 <code>git status</code> 說 up to date。它比的是本機記得的 origin/main，不會自己連線，所以不知道同事已經推了。",
+     "state": {
+      "on": [
+       "me",
+       "track"
+      ],
+      "data": {
+       "mate": "c64d654",
+       "remote": "c64d654",
+       "me": "3191e26",
+       "track": "3191e26"
+      },
+      "tags": {
+       "left": "Your branch is up to date"
+      }
+     }
+    },
+    {
+     "title": "git fetch：只移書籤",
+     "body": "<code>git fetch</code> 從遠端抓回沒有的 commit，把 origin/main 移到 <code>c64d654</code>。自己的 main、工作目錄、暫存區都不動。",
+     "state": {
+      "on": [
+       "track"
+      ],
+      "flow": {
+       "remote>track": "go"
+      },
+      "data": {
+       "mate": "c64d654",
+       "remote": "c64d654",
+       "me": "3191e26",
+       "track": "c64d654"
+      },
+      "tags": {
+       "left": "behind 'origin/main' by 1 commit"
+      }
+     }
+    },
+    {
+     "title": "git pull：快轉跟上",
+     "body": "<code>git pull</code> 大多數情況是 fetch 再 merge。這裡 fetch 已經做過，merge 只要把 main 往前移到 origin/main，叫快轉（Fast-forward），不會多一個合併 commit。",
+     "state": {
+      "on": [
+       "me"
+      ],
+      "done": [
+       "track"
+      ],
+      "flow": {
+       "track>me": "go"
+      },
+      "status": {
+       "me": "ok"
+      },
+      "data": {
+       "mate": "c64d654",
+       "remote": "c64d654",
+       "me": "c64d654",
+       "track": "c64d654"
+      },
+      "tags": {
+       "left": "Fast-forward"
+      }
+     }
+    },
+    {
+     "title": "兩邊各自多一個 commit",
+     "body": "同事又推了「批次重試」<code>a942f4a</code>。自己不知道，也在 main 上 commit 了「外幣手續費」<code>dc56214</code>。兩邊從 c64d654 之後岔開。",
+     "state": {
+      "on": [
+       "mate",
+       "remote",
+       "me"
+      ],
+      "flow": {
+       "mate>remote": "go"
+      },
+      "data": {
+       "mate": "a942f4a",
+       "remote": "a942f4a",
+       "me": "dc56214",
+       "track": "c64d654"
+      }
+     }
+    },
+    {
+     "title": "push 被拒絕",
+     "body": "<code>git push</code> 被拒絕：遠端有本機沒有的 commit，這次推送不是快轉。被拒絕表示什麼都沒送出去。",
+     "state": {
+      "on": [
+       "me"
+      ],
+      "flow": {
+       "me>remote": "mixed"
+      },
+      "drops": {
+       "me>remote": "✗ rejected (fetch first)"
+      },
+      "status": {
+       "me": "bad"
+      },
+      "data": {
+       "mate": "a942f4a",
+       "remote": "a942f4a",
+       "me": "dc56214",
+       "track": "c64d654"
+      }
+     }
+    },
+    {
+     "title": "pull 停下來，要求選做法",
+     "body": "<code>git pull</code> 先 fetch，書籤移到 <code>a942f4a</code>；接著發現兩邊岔開、不能快轉，新版 Git 會停下來，要求明確選擇合併（<code>--no-rebase</code>）、rebase（<code>--rebase</code>）或只接受快轉（<code>--ff-only</code>）。",
+     "state": {
+      "on": [
+       "track"
+      ],
+      "flow": {
+       "remote>track": "go"
+      },
+      "status": {
+       "me": "bad"
+      },
+      "data": {
+       "mate": "a942f4a",
+       "remote": "a942f4a",
+       "me": "dc56214",
+       "track": "a942f4a"
+      },
+      "tags": {
+       "left": "fatal: Need to specify how to reconcile"
+      }
+     }
+    },
+    {
+     "title": "選合併：多一個合併 commit",
+     "body": "<code>git pull --no-rebase --no-edit</code> 把 origin/main 合併進來，產生合併 commit <code>bc4046c</code>，它同時接著 dc56214 和 a942f4a。",
+     "state": {
+      "on": [
+       "me"
+      ],
+      "done": [
+       "track"
+      ],
+      "flow": {
+       "track>me": "go"
+      },
+      "status": {
+       "me": "ok"
+      },
+      "data": {
+       "mate": "a942f4a",
+       "remote": "a942f4a",
+       "me": "bc4046c",
+       "track": "a942f4a"
+      }
+     }
+    },
+    {
+     "title": "再 push 就成功",
+     "body": "現在遠端的 a942f4a 是自己 main 的祖先，推送是快轉，<code>git push</code> 成功，遠端和書籤都移到 <code>bc4046c</code>。",
+     "state": {
+      "on": [
+       "remote",
+       "track"
+      ],
+      "done": [
+       "me"
+      ],
+      "flow": {
+       "me>remote": "go"
+      },
+      "status": {
+       "remote": "ok"
+      },
+      "data": {
+       "mate": "a942f4a",
+       "remote": "bc4046c",
+       "me": "bc4046c",
+       "track": "bc4046c"
+      },
+      "tags": {
+       "left": "a942f4a..bc4046c  main -> main"
+      }
+     },
+     "note": {
+      "label": "不要 --force",
+      "text": "<code>git push --force</code> 會讓遠端的 main 直接改指向自己的 commit，同事的 a942f4a 就不在 main 上了。被拒絕時先 pull 再 push。"
+     }
+    }
+   ]
+  }
+ ]
+}
