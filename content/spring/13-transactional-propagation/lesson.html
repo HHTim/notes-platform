@@ -227,6 +227,7 @@ E NESTED 內層丟例外、外層 catch 住
 F NESTED 內層成功，之後外層失敗
     例外：IllegalStateException；transfer_record 0 筆 []、audit_log 0 筆</code></pre>
 <p>逐一看：A 是同一筆交易，例外丟出去整筆還原；B 是外層吞掉例外，卻拿到 <code>UnexpectedRollbackException</code>（下一段解釋）；C 的稽核用 REQUIRES_NEW 先提交，外層失敗只還原轉帳；D 是 REQUIRES_NEW 內層自己還原、外層照常提交；E 的 NESTED 失敗只退回儲存點，結果跟 D 一樣，但只用一條連線；F 的 NESTED 是外層交易的一部分，外層失敗連它一起還原，這是它跟 REQUIRES_NEW（情境 C）最大的不同。</p>
+<div class="scene" data-scene="prop"></div>
 <p><strong>UnexpectedRollbackException 從哪來？</strong>情境 B 裡，內層是 REQUIRED，跟外層共用同一筆實體交易。內層丟例外時，它的攔截器把<strong>整筆</strong>交易標成「只能還原」（rollback-only）。外層 catch 住例外繼續跑，結束時要求提交，交易管理器看到標記，只能還原。這時丟出 <code>UnexpectedRollbackException</code> 是刻意的：讓呼叫端不會誤以為已經提交了，其實沒有。<a class="fixsrc" href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html" target="_blank" rel="noopener">出處</a></p>
 <figure>
 <svg viewBox="0 0 760 250" role="img" aria-label="UnexpectedRollbackException 怎麼來的：外層與內層都是 REQUIRED，共用一筆交易；內層丟出例外，攔截器把整筆交易標成只能還原；外層 catch 住例外繼續執行，結束時要求提交，交易管理器發現已被標記，改成還原並丟出 UnexpectedRollbackException">
@@ -605,6 +606,7 @@ public class PlainService {
 自己 new 出來的物件
     例外：IllegalStateException；transfer_record 1 筆 [轉帳 1000]、audit_log 0 筆</code></pre>
 <p>另開執行緒那個情境最容易看錯：留下的是「另一條執行緒寫的」，主執行緒那筆其實有還原。主執行緒的交易照規矩運作，新執行緒卻完全在交易外。</p>
+<div class="scene" data-scene="fail"></div>
 <p class="formula">代理攔不到（自我呼叫、private、自己 new）就沒有交易；攔到了但例外被吞、受檢例外、換執行緒，就不會還原</p>
 <p class="muted">面試集〈Spring 面試快答：IoC、Bean、AOP 與交易〉有失效情境的速答版。</p>
 

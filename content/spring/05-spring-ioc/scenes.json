@@ -1,0 +1,215 @@
+{
+ "scenes": [
+  {
+   "id": "lifecycle",
+   "title": "Bean 從建立到銷毀",
+   "legend": "類別照上面的程式碼。CacheClient 跟另外兩個 Bean 誰先建立沒有規定，圖上的先後是示意用。",
+   "nodes": [
+    {
+     "id": "ctr",
+     "label": "Spring 容器",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "dao",
+     "label": "MemberDao",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "svc",
+     "label": "MemberService",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "cache",
+     "label": "CacheClient",
+     "row": 1,
+     "col": 0
+    }
+   ],
+   "links": [
+    [
+     "ctr",
+     "dao"
+    ],
+    [
+     "dao",
+     "svc"
+    ],
+    [
+     "ctr",
+     "cache"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "元件掃描找到三個類別",
+     "body": "容器啟動，元件掃描找到 <code>@Repository</code> 的 <code>JdbcMemberDao</code>、<code>@Service</code> 的 <code>MemberService</code>、<code>@Component</code> 的 <code>CacheClient</code>，登記成要建立的 Bean。",
+     "state": {
+      "on": [
+       "ctr"
+      ],
+      "data": {
+       "dao": "待建立",
+       "svc": "待建立",
+       "cache": "待建立"
+      },
+      "tags": {
+       "left": "啟動"
+      }
+     }
+    },
+    {
+     "title": "先建被依賴的那一個",
+     "body": "<code>MemberService</code> 的建構子要一個 <code>MemberDao</code>。A 依賴 B，容器就得先把 B 準備好，所以先建出 <code>JdbcMemberDao</code>。",
+     "state": {
+      "on": [
+       "dao"
+      ],
+      "done": [
+       "ctr"
+      ],
+      "flow": {
+       "ctr>dao": "go"
+      },
+      "data": {
+       "dao": "已建立",
+       "svc": "待建立",
+       "cache": "待建立"
+      },
+      "tags": {
+       "left": "啟動"
+      }
+     }
+    },
+    {
+     "title": "建 MemberService，從建構子注入",
+     "body": "容器呼叫 <code>MemberService</code> 的建構子，把剛建好的 DAO 傳進去。建構子注入讓物件一建立就拿到完整的相依。",
+     "state": {
+      "on": [
+       "svc"
+      ],
+      "done": [
+       "ctr",
+       "dao"
+      ],
+      "flow": {
+       "dao>svc": "go"
+      },
+      "data": {
+       "dao": "已建立",
+       "svc": "已注入",
+       "cache": "待建立"
+      },
+      "tags": {
+       "left": "啟動"
+      }
+     }
+    },
+    {
+     "title": "注入完成後呼叫 @PostConstruct",
+     "body": "<code>CacheClient</code> 建好、相依注入完成之後，容器呼叫標了 <code>@PostConstruct</code> 的 <code>connect()</code>，在這裡建立連線。這個方法沒有參數、沒有回傳值，不必是 public。",
+     "state": {
+      "on": [
+       "cache"
+      ],
+      "done": [
+       "ctr",
+       "dao",
+       "svc"
+      ],
+      "flow": {
+       "ctr>cache": "go"
+      },
+      "data": {
+       "dao": "已建立",
+       "svc": "已注入",
+       "cache": "connect()"
+      },
+      "tags": {
+       "left": "啟動"
+      }
+     }
+    },
+    {
+     "title": "全部就緒",
+     "body": "每個 Bean 都建好、注入完、初始化完，應用程式開始使用它們。",
+     "state": {
+      "done": [
+       "ctr"
+      ],
+      "status": {
+       "dao": "ok",
+       "svc": "ok",
+       "cache": "ok"
+      },
+      "data": {
+       "dao": "可以使用",
+       "svc": "可以使用",
+       "cache": "可以使用"
+      },
+      "tags": {
+       "left": "執行中"
+      }
+     }
+    },
+    {
+     "title": "正常關閉：呼叫 @PreDestroy",
+     "body": "應用程式正常關閉時，容器執行銷毀回呼：<code>CacheClient</code> 的 <code>close()</code> 在這裡釋放連線。",
+     "state": {
+      "on": [
+       "cache"
+      ],
+      "done": [
+       "ctr",
+       "dao",
+       "svc"
+      ],
+      "flow": {
+       "ctr>cache": "go"
+      },
+      "data": {
+       "cache": "close()"
+      },
+      "tags": {
+       "left": "關閉"
+      }
+     }
+    },
+    {
+     "title": "另一種情況：A 需要 B、B 又需要 A",
+     "body": "如果 <code>MemberDao</code> 的實作也需要 <code>MemberService</code>，兩邊都在等對方先準備好。這通常代表責任切得不清楚，應該重新設計，不要想辦法讓容器勉強把它們建出來。",
+     "state": {
+      "on": [
+       "dao",
+       "svc"
+      ],
+      "done": [
+       "ctr"
+      ],
+      "off": [
+       "cache"
+      ],
+      "flow": {
+       "dao>svc": "go"
+      },
+      "status": {
+       "dao": "bad",
+       "svc": "bad"
+      },
+      "data": {
+       "dao": "等 Service",
+       "svc": "等 DAO"
+      },
+      "tags": {
+       "left": "循環依賴"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

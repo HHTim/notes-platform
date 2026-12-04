@@ -1,0 +1,421 @@
+{
+ "scenes": [
+  {
+   "id": "request",
+   "title": "一個請求從 Filter 走到 Repository 再回來",
+   "legend": "以〈Spring MVC 與 RESTful API〉新增學生的請求為例。方框是請求經過的元件，不是機器。",
+   "nodes": [
+    {
+     "id": "client",
+     "label": "用戶端",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "filter",
+     "label": "Filter 鏈",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "ds",
+     "label": "Dispatcher",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "advice",
+     "label": "例外處理器",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "ic",
+     "label": "Interceptor",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "ctl",
+     "label": "Controller",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "svc",
+     "label": "Service",
+     "row": 2,
+     "col": 1
+    },
+    {
+     "id": "repo",
+     "label": "Repository",
+     "row": 2,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "client",
+     "filter"
+    ],
+    [
+     "filter",
+     "ds"
+    ],
+    [
+     "ds",
+     "advice"
+    ],
+    [
+     "ds",
+     "ic"
+    ],
+    [
+     "ds",
+     "ctl"
+    ],
+    [
+     "ctl",
+     "svc"
+    ],
+    [
+     "svc",
+     "repo"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "用戶端送出請求",
+     "body": "用戶端送出 <code>POST /api/students</code>，本體是要新增的學生 JSON。請求先進 Servlet 容器（例如 Tomcat），還沒碰到任何 Spring MVC 的程式碼。",
+     "state": {
+      "on": [
+       "client"
+      ],
+      "tags": {
+       "left": "POST /api/students"
+      },
+      "data": {
+       "ds": "Servlet"
+      }
+     }
+    },
+    {
+     "title": "先過 Filter 鏈",
+     "body": "容器把請求交給 Filter 鏈，一格一格往下傳。Spring Security 的 <code>FilterChainProxy</code> 也只是這條鏈上的一格，登入與授權檢查都在它裡面做完。所以 Filter 比 Controller 更早看到請求。",
+     "state": {
+      "on": [
+       "filter"
+      ],
+      "done": [
+       "client"
+      ],
+      "flow": {
+       "client>filter": "go"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      },
+      "data": {
+       "ds": "Servlet"
+      }
+     }
+    },
+    {
+     "title": "DispatcherServlet 找出 Controller",
+     "body": "通過 Filter 鏈之後，請求才進 Spring MVC 的 <code>DispatcherServlet</code>。它透過 HandlerMapping 找出這個路徑與方法對應到哪一個 Controller 方法。",
+     "state": {
+      "on": [
+       "ds"
+      ],
+      "done": [
+       "client",
+       "filter"
+      ],
+      "flow": {
+       "filter>ds": "go"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      },
+      "data": {
+       "ds": "Servlet"
+      }
+     }
+    },
+    {
+     "title": "攔截器的 preHandle()",
+     "body": "呼叫 Controller 之前，先執行註冊的攔截器（實作 <code>HandlerInterceptor</code>）的 <code>preHandle()</code>。回傳 <code>true</code> 代表繼續往下走。請求追蹤這類 Web 層的共同處理放在這裡。",
+     "state": {
+      "on": [
+       "ic"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds"
+      ],
+      "flow": {
+       "ds>ic": "go"
+      },
+      "status": {
+       "ic": "ok"
+      },
+      "data": {
+       "ic": "true",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      }
+     }
+    },
+    {
+     "title": "Controller 轉換輸入",
+     "body": "DispatcherServlet 呼叫 Controller 方法：JSON 本體轉成 DTO、跑 <code>@Valid</code> 檢查，再把工作交給 Service。Controller 只管 HTTP 的輸入與輸出。",
+     "state": {
+      "on": [
+       "ctl"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds",
+       "ic"
+      ],
+      "flow": {
+       "ds>ctl": "go"
+      },
+      "data": {
+       "ic": "true",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      }
+     }
+    },
+    {
+     "title": "Service 執行商業規則",
+     "body": "Service 執行商業規則，協調資料操作與交易。",
+     "state": {
+      "on": [
+       "svc"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds",
+       "ic",
+       "ctl"
+      ],
+      "flow": {
+       "ctl>svc": "go"
+      },
+      "data": {
+       "ic": "true",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      }
+     }
+    },
+    {
+     "title": "Repository 寫進資料庫",
+     "body": "Repository 把資料存取的細節包起來：寫入資料庫，拿回新資料的 id。",
+     "state": {
+      "on": [
+       "repo"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds",
+       "ic",
+       "ctl",
+       "svc"
+      ],
+      "flow": {
+       "svc>repo": "go"
+      },
+      "data": {
+       "ic": "true",
+       "repo": "id 42",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      }
+     }
+    },
+    {
+     "title": "結果回到 Controller",
+     "body": "結果沿原路往回傳：Repository 交給 Service，Service 交給 Controller。Controller 組出 <code>201 Created</code>，<code>Location</code> 標頭指向 <code>/api/students/42</code>。",
+     "state": {
+      "on": [
+       "ctl"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds",
+       "ic",
+       "svc",
+       "repo"
+      ],
+      "flow": {
+       "svc>repo": "back",
+       "ctl>svc": "back"
+      },
+      "data": {
+       "ic": "true",
+       "repo": "id 42",
+       "ctl": "201",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students"
+      }
+     }
+    },
+    {
+     "title": "回應反向穿過 Filter 鏈",
+     "body": "回應交回 DispatcherServlet，再反向穿過 Filter 鏈，回到用戶端。",
+     "state": {
+      "on": [
+       "client"
+      ],
+      "done": [
+       "filter",
+       "ds",
+       "ic",
+       "ctl",
+       "svc",
+       "repo"
+      ],
+      "flow": {
+       "ds>ctl": "back",
+       "filter>ds": "back",
+       "client>filter": "back"
+      },
+      "status": {
+       "client": "ok"
+      },
+      "data": {
+       "ic": "true",
+       "repo": "id 42",
+       "ctl": "201",
+       "client": "201",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students",
+       "right": "201 Created"
+      }
+     }
+    },
+    {
+     "title": "另一條路：preHandle() 回 false",
+     "body": "如果攔截器的 <code>preHandle()</code> 回傳 <code>false</code>，請求就停在這裡，不會送到 Controller，後面的 Service、Repository 都不會執行。",
+     "state": {
+      "on": [
+       "ic"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ds"
+      ],
+      "off": [
+       "ctl",
+       "svc",
+       "repo",
+       "advice"
+      ],
+      "flow": {
+       "ds>ic": "go"
+      },
+      "status": {
+       "ic": "bad"
+      },
+      "data": {
+       "ic": "false",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students",
+       "right": "停在攔截器"
+      }
+     }
+    },
+    {
+     "title": "Service 丟例外：全域例外處理器接手",
+     "body": "Service 丟出 <code>BusinessException</code>，經過 Controller 傳回 DispatcherServlet。DispatcherServlet 在內部做例外解析，交給 <code>@RestControllerAdvice</code> 裡對應的 <code>@ExceptionHandler</code>，轉成 400 與統一格式的錯誤 JSON。",
+     "state": {
+      "on": [
+       "ds",
+       "advice"
+      ],
+      "done": [
+       "client",
+       "filter",
+       "ic",
+       "ctl"
+      ],
+      "off": [
+       "repo"
+      ],
+      "flow": {
+       "ds>advice": "go"
+      },
+      "status": {
+       "svc": "bad"
+      },
+      "data": {
+       "svc": "丟出例外",
+       "advice": "400",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students",
+       "right": "例外在 MVC 範圍內"
+      }
+     }
+    },
+    {
+     "title": "Filter 丟例外：全域處理器接不到",
+     "body": "如果是 Filter 在呼叫下游之前丟出例外，請求根本還沒進 DispatcherServlet，<code>@RestControllerAdvice</code> 接不到。這時要在 Filter 裡自己接住，直接設定狀態碼、寫出 JSON 回應。",
+     "state": {
+      "on": [
+       "filter",
+       "client"
+      ],
+      "off": [
+       "ds",
+       "advice",
+       "ic",
+       "ctl",
+       "svc",
+       "repo"
+      ],
+      "flow": {
+       "client>filter": "back"
+      },
+      "status": {
+       "filter": "bad"
+      },
+      "data": {
+       "filter": "自己寫回應",
+       "ds": "Servlet"
+      },
+      "tags": {
+       "left": "POST /api/students",
+       "right": "例外在 MVC 範圍外"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,546 @@
+{
+ "scenes": [
+  {
+   "id": "prop",
+   "title": "REQUIRED 與 REQUIRES_NEW 各跑一次",
+   "legend": "第 1〜5 步是情境 B，第 6〜9 步是情境 C；最後的筆數是實跑結果。",
+   "nodes": [
+    {
+     "id": "outer",
+     "label": "轉帳服務",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "inner",
+     "label": "稽核服務",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "tr",
+     "label": "轉帳紀錄",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "al",
+     "label": "稽核紀錄",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "outer",
+     "inner"
+    ],
+    [
+     "outer",
+     "tr"
+    ],
+    [
+     "inner",
+     "al"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "情境 B：外層開交易，寫轉帳",
+     "body": "外層 <code>requiredInnerFailsCaught()</code> 經過代理開一筆交易，取得連線 1，寫入一筆轉帳（<code>transfer_record</code>）。",
+     "state": {
+      "on": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "outer>tr": "go"
+      },
+      "data": {
+       "outer": "連線 1",
+       "tr": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 B：REQUIRED"
+      }
+     }
+    },
+    {
+     "title": "內層 REQUIRED：加入同一筆",
+     "body": "呼叫 <code>audit.logRequired(…, true)</code>。REQUIRED 看到外層已經有交易，就加入它：同一筆實體交易、同一條連線。",
+     "state": {
+      "on": [
+       "inner"
+      ],
+      "done": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "outer>inner": "go"
+      },
+      "data": {
+       "outer": "連線 1",
+       "inner": "連線 1",
+       "tr": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 B：REQUIRED"
+      }
+     }
+    },
+    {
+     "title": "寫稽核，接著丟例外",
+     "body": "內層寫入一筆稽核（<code>audit_log</code>），然後丟出 <code>IllegalStateException</code>。",
+     "state": {
+      "on": [
+       "inner",
+       "al"
+      ],
+      "done": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "inner>al": "go"
+      },
+      "status": {
+       "inner": "bad"
+      },
+      "data": {
+       "outer": "連線 1",
+       "inner": "丟出例外",
+       "tr": "1 筆未提交",
+       "al": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 B：REQUIRED"
+      }
+     }
+    },
+    {
+     "title": "整筆交易被標成只能還原",
+     "body": "例外經過內層的交易攔截器，攔截器把<b>整筆</b>交易標成只能還原（rollback-only）。內外層共用同一筆實體交易，所以標記記在外層也在用的那一筆上。",
+     "state": {
+      "on": [
+       "outer"
+      ],
+      "done": [
+       "inner",
+       "tr",
+       "al"
+      ],
+      "flow": {
+       "outer>inner": "back"
+      },
+      "status": {
+       "inner": "bad"
+      },
+      "data": {
+       "outer": "只能還原",
+       "inner": "丟出例外",
+       "tr": "1 筆未提交",
+       "al": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 B：REQUIRED"
+      }
+     }
+    },
+    {
+     "title": "外層吞掉例外，提交卻變成還原",
+     "body": "外層 catch 住例外繼續跑，結束時要求提交。交易管理器看到標記，只能整筆還原，並丟出 <code>UnexpectedRollbackException</code>，讓呼叫端知道其實沒有提交。",
+     "state": {
+      "on": [
+       "outer",
+       "tr",
+       "al"
+      ],
+      "done": [
+       "inner"
+      ],
+      "status": {
+       "outer": "bad"
+      },
+      "data": {
+       "outer": "整筆還原",
+       "tr": "0 筆",
+       "al": "0 筆"
+      },
+      "tags": {
+       "left": "情境 B：REQUIRED",
+       "right": "實跑：轉帳 0、稽核 0"
+      }
+     }
+    },
+    {
+     "title": "情境 C：外層開交易，寫轉帳",
+     "body": "外層 <code>requiresNewThenOuterFails()</code> 一樣開一筆交易，用連線 1 寫入一筆轉帳。",
+     "state": {
+      "on": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "outer>tr": "go"
+      },
+      "data": {
+       "outer": "連線 1",
+       "tr": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 C：REQUIRES_NEW"
+      }
+     }
+    },
+    {
+     "title": "內層 REQUIRES_NEW：暫停外層，另開一筆",
+     "body": "<code>audit.logRequiresNew(…)</code> 不加入外層。外層交易先暫停，連線 1 仍被它占著；內層再取得連線 2，開第二筆實體交易。",
+     "note": {
+      "label": "代價",
+      "text": "同一條執行緒同時占兩條連線，可能耗盡連線池，甚至死結。連線池大小至少要比同時執行的執行緒數多 1，否則不要用 REQUIRES_NEW。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "inner"
+      ],
+      "done": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "outer>inner": "go"
+      },
+      "data": {
+       "outer": "暫停・連線1",
+       "inner": "連線 2",
+       "tr": "1 筆未提交"
+      },
+      "tags": {
+       "left": "情境 C：REQUIRES_NEW"
+      }
+     }
+    },
+    {
+     "title": "內層寫稽核，自己先提交",
+     "body": "內層寫入一筆稽核，正常結束，第二筆交易馬上提交、連線 2 歸還。這時外層才恢復執行。",
+     "state": {
+      "on": [
+       "inner",
+       "al"
+      ],
+      "done": [
+       "outer",
+       "tr"
+      ],
+      "flow": {
+       "inner>al": "go"
+      },
+      "status": {
+       "inner": "ok",
+       "al": "ok"
+      },
+      "data": {
+       "outer": "暫停・連線1",
+       "inner": "已提交",
+       "tr": "1 筆未提交",
+       "al": "1 筆已提交"
+      },
+      "tags": {
+       "left": "情境 C：REQUIRES_NEW"
+      }
+     }
+    },
+    {
+     "title": "外層失敗，只還原轉帳",
+     "body": "外層丟出 <code>IllegalStateException</code>（餘額不足），外層交易還原，轉帳消失。稽核在另一筆交易裡、早已提交，留了下來。所以 REQUIRES_NEW 寫的稽核要記「嘗試轉帳」，不能記「完成轉帳」。",
+     "state": {
+      "on": [
+       "outer",
+       "tr"
+      ],
+      "done": [
+       "inner",
+       "al"
+      ],
+      "status": {
+       "outer": "bad",
+       "al": "ok"
+      },
+      "data": {
+       "outer": "還原",
+       "inner": "已提交",
+       "tr": "0 筆",
+       "al": "1 筆"
+      },
+      "tags": {
+       "left": "情境 C：REQUIRES_NEW",
+       "right": "實跑：轉帳 0、稽核 1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fail",
+   "title": "丟了例外，資料卻留下來",
+   "legend": "轉帳紀錄是 transfer_record 表；每個情境最後的筆數是實跑結果。",
+   "nodes": [
+    {
+     "id": "caller",
+     "label": "呼叫端",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "proxy",
+     "label": "代理",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "target",
+     "label": "交易方法",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "tr",
+     "label": "轉帳紀錄",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "self",
+     "label": "普通方法",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "caller",
+     "proxy"
+    ],
+    [
+     "proxy",
+     "target"
+    ],
+    [
+     "target",
+     "tr"
+    ],
+    [
+     "proxy",
+     "self"
+    ],
+    [
+     "self",
+     "target"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "經過代理呼叫交易方法",
+     "body": "別的 Bean 呼叫 <code>checkedDefault()</code>：先進代理，交易攔截器開好交易，方法寫入一筆轉帳。",
+     "state": {
+      "on": [
+       "target",
+       "tr"
+      ],
+      "done": [
+       "caller",
+       "proxy"
+      ],
+      "off": [
+       "self"
+      ],
+      "flow": {
+       "caller>proxy": "go",
+       "proxy>target": "go",
+       "target>tr": "go"
+      },
+      "data": {
+       "proxy": "交易中",
+       "tr": "1 筆未提交"
+      },
+      "tags": {
+       "left": "受檢例外、預設設定"
+      }
+     }
+    },
+    {
+     "title": "丟出 IOException：照樣提交",
+     "body": "方法接著丟出 <code>IOException</code>。例外冒出到代理，攔截器判斷：受檢例外預設不還原，於是<b>提交</b>。例外照樣丟給呼叫端，資料卻已經寫進去了。",
+     "state": {
+      "on": [
+       "proxy",
+       "tr"
+      ],
+      "done": [
+       "caller"
+      ],
+      "off": [
+       "self"
+      ],
+      "flow": {
+       "proxy>target": "back",
+       "caller>proxy": "back"
+      },
+      "status": {
+       "target": "bad"
+      },
+      "data": {
+       "proxy": "提交",
+       "target": "IOException",
+       "tr": "1 筆"
+      },
+      "tags": {
+       "left": "受檢例外、預設設定",
+       "right": "實跑：1 筆"
+      }
+     }
+    },
+    {
+     "title": "加上 rollbackFor 才還原",
+     "body": "<code>checkedWithRollbackFor()</code> 加了 <code>rollbackFor = Exception.class</code>，一樣丟 <code>IOException</code>，這次攔截器把交易還原。",
+     "state": {
+      "on": [
+       "proxy",
+       "tr"
+      ],
+      "done": [
+       "caller"
+      ],
+      "off": [
+       "self"
+      ],
+      "flow": {
+       "proxy>target": "back"
+      },
+      "status": {
+       "target": "bad"
+      },
+      "data": {
+       "proxy": "還原",
+       "target": "IOException",
+       "tr": "0 筆"
+      },
+      "tags": {
+       "left": "rollbackFor",
+       "right": "實跑：0 筆"
+      }
+     }
+    },
+    {
+     "title": "自我呼叫：先進沒有註解的方法",
+     "body": "換成自我呼叫。外面呼叫的是 <code>selfInvocation()</code>，它沒有 <code>@Transactional</code>，代理不開交易，直接轉給它。",
+     "state": {
+      "on": [
+       "self"
+      ],
+      "done": [
+       "caller",
+       "proxy"
+      ],
+      "flow": {
+       "caller>proxy": "go",
+       "proxy>self": "go"
+      },
+      "data": {
+       "proxy": "不開交易"
+      },
+      "tags": {
+       "left": "自我呼叫"
+      }
+     }
+    },
+    {
+     "title": "this.saveAndFail()：不經過代理",
+     "body": "<code>selfInvocation()</code> 用 <code>this</code> 呼叫同一個物件的 <code>saveAndFail()</code>。<code>this</code> 是目標物件本身、不是代理，所以 <code>saveAndFail()</code> 上的 <code>@Transactional</code> 沒人處理。寫入轉帳時沒有交易，寫完就自動提交。",
+     "state": {
+      "on": [
+       "target",
+       "tr"
+      ],
+      "done": [
+       "caller",
+       "proxy",
+       "self"
+      ],
+      "flow": {
+       "self>target": "go",
+       "target>tr": "go"
+      },
+      "data": {
+       "proxy": "不開交易",
+       "target": "saveAndFail",
+       "tr": "1 筆"
+      },
+      "tags": {
+       "left": "自我呼叫"
+      }
+     }
+    },
+    {
+     "title": "丟了例外，也沒有交易可還原",
+     "body": "<code>saveAndFail()</code> 丟出 <code>IllegalStateException</code>，例外一路傳回呼叫端。但從頭到尾沒有交易，轉帳留在表裡。",
+     "state": {
+      "on": [
+       "self",
+       "tr"
+      ],
+      "done": [
+       "caller",
+       "proxy"
+      ],
+      "flow": {
+       "self>target": "back"
+      },
+      "status": {
+       "target": "bad"
+      },
+      "data": {
+       "proxy": "不開交易",
+       "target": "saveAndFail",
+       "tr": "1 筆"
+      },
+      "tags": {
+       "left": "自我呼叫",
+       "right": "實跑：1 筆"
+      }
+     }
+    },
+    {
+     "title": "例外被吞掉：代理看不到",
+     "body": "另一種：<code>swallow()</code> 經過代理、有開交易，但方法自己 catch 住例外，只印日誌。代理看到的是正常結束，於是提交。",
+     "state": {
+      "on": [
+       "proxy",
+       "tr"
+      ],
+      "done": [
+       "caller",
+       "target"
+      ],
+      "off": [
+       "self"
+      ],
+      "flow": {
+       "proxy>target": "back"
+      },
+      "data": {
+       "proxy": "提交",
+       "target": "catch 住",
+       "tr": "1 筆"
+      },
+      "tags": {
+       "left": "例外被吞掉",
+       "right": "實跑：1 筆"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

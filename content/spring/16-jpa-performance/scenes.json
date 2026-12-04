@@ -1,0 +1,311 @@
+{
+ "scenes": [
+  {
+   "id": "nplus1",
+   "title": "N+1 查詢一句一句數",
+   "legend": "三個部門、六名員工；SQL 編號與次數是實跑輸出（Hibernate 7.4.5、H2）。",
+   "nodes": [
+    {
+     "id": "app",
+     "label": "程式迴圈",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "hib",
+     "label": "Hibernate",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "db",
+     "label": "資料庫",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "d1",
+     "label": "研發部",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "d2",
+     "label": "業務部",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "d3",
+     "label": "客服部",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "app",
+     "hib"
+    ],
+    [
+     "hib",
+     "db"
+    ],
+    [
+     "hib",
+     "d1"
+    ],
+    [
+     "hib",
+     "d2"
+    ],
+    [
+     "hib",
+     "d3"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "findAll()：SQL 1 只查部門",
+     "body": "<code>depts.findAll()</code> 送出 SQL 1：<code>select … from department</code>。只查部門，不碰員工表。",
+     "state": {
+      "on": [
+       "db"
+      ],
+      "done": [
+       "app",
+       "hib"
+      ],
+      "flow": {
+       "app>hib": "go",
+       "hib>db": "go"
+      },
+      "counts": {
+       "db": "SQL 1"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "共 1 次"
+      }
+     }
+    },
+    {
+     "title": "建出三個部門，員工還沒載入",
+     "body": "Hibernate 把結果建成三個 <code>Department</code>。員工集合是延遲載入（LAZY），這時還沒查，裡面沒有資料。",
+     "state": {
+      "on": [
+       "d1",
+       "d2",
+       "d3"
+      ],
+      "done": [
+       "app",
+       "hib",
+       "db"
+      ],
+      "flow": {
+       "hib>d1": "go",
+       "hib>d2": "go",
+       "hib>d3": "go"
+      },
+      "data": {
+       "d1": "未載入",
+       "d2": "未載入",
+       "d3": "未載入"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "共 1 次"
+      }
+     }
+    },
+    {
+     "title": "研發部：碰到 getEmployees() 才補查",
+     "body": "迴圈印研發部的人數，呼叫 <code>getEmployees().size()</code>。集合還沒載入，Hibernate 這時才送出 SQL 2：<code>select … from employee where department_id=?</code>。",
+     "state": {
+      "on": [
+       "db",
+       "d1"
+      ],
+      "done": [
+       "app",
+       "hib"
+      ],
+      "flow": {
+       "hib>db": "go"
+      },
+      "counts": {
+       "db": "SQL 2"
+      },
+      "data": {
+       "d1": "2 人",
+       "d2": "未載入",
+       "d3": "未載入"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "共 2 次"
+      }
+     }
+    },
+    {
+     "title": "業務部：SQL 3",
+     "body": "下一圈換業務部，同樣的事再做一次，送出 SQL 3。",
+     "state": {
+      "on": [
+       "db",
+       "d2"
+      ],
+      "done": [
+       "app",
+       "hib",
+       "d1"
+      ],
+      "flow": {
+       "hib>db": "go"
+      },
+      "counts": {
+       "db": "SQL 3"
+      },
+      "data": {
+       "d1": "2 人",
+       "d2": "3 人",
+       "d3": "未載入"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "共 3 次"
+      }
+     }
+    },
+    {
+     "title": "客服部：SQL 4，這就是 N+1",
+     "body": "客服部送出 SQL 4。印三個部門的人數總共 4 次 SQL：1 次查清單，再為 N 個部門各查 1 次，這就是 N+1 查詢。",
+     "state": {
+      "on": [
+       "db",
+       "d3"
+      ],
+      "done": [
+       "app",
+       "hib",
+       "d1",
+       "d2"
+      ],
+      "flow": {
+       "hib>db": "go"
+      },
+      "counts": {
+       "db": "SQL 4"
+      },
+      "data": {
+       "d1": "2 人",
+       "d2": "3 人",
+       "d3": "1 人"
+      },
+      "status": {
+       "db": "bad"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "共 4 次 SQL"
+      }
+     }
+    },
+    {
+     "title": "部門越多越糟",
+     "body": "次數跟著部門數長：一百個部門就是 101 次，每一次都是一個來回（送出一句 SQL、等資料庫回覆）。",
+     "state": {
+      "on": [
+       "db"
+      ],
+      "done": [
+       "app",
+       "hib",
+       "d1",
+       "d2",
+       "d3"
+      ],
+      "status": {
+       "db": "bad"
+      },
+      "counts": {
+       "db": "101 次"
+      },
+      "tags": {
+       "left": "預設 LAZY",
+       "right": "100 個部門：101 次"
+      }
+     }
+    },
+    {
+     "title": "改用 JOIN FETCH：一句抓完",
+     "body": "改呼叫 <code>findAllWithEmployees()</code>，查詢寫 <code>left join fetch d.employees</code>。SQL 1 用左外部連接把部門與員工一起查回來，資料庫回 6 列，一名員工一列。",
+     "state": {
+      "on": [
+       "db",
+       "hib"
+      ],
+      "done": [
+       "app"
+      ],
+      "flow": {
+       "app>hib": "go",
+       "hib>db": "go"
+      },
+      "counts": {
+       "db": "SQL 1"
+      },
+      "data": {
+       "hib": "收到 6 列"
+      },
+      "tags": {
+       "left": "JOIN FETCH",
+       "right": "共 1 次"
+      }
+     }
+    },
+    {
+     "title": "整理回三個部門，集合已經填好",
+     "body": "Hibernate 在記憶體裡把 6 列整理回 3 個部門（<code>list.size() = 3</code>），每個部門的員工集合都已經填好。迴圈再呼叫 <code>getEmployees()</code>，不會再送 SQL。",
+     "note": {
+      "label": "代價",
+      "text": "一句 JOIN FETCH 只抓一個集合，其他集合用第二句查詢。同時抓兩個以上會產生笛卡兒積：一個部門 10 名員工、10 個專案，join 起來是 100 列。"
+     },
+     "state": {
+      "on": [
+       "d1",
+       "d2",
+       "d3"
+      ],
+      "done": [
+       "app",
+       "hib",
+       "db"
+      ],
+      "flow": {
+       "hib>d1": "go",
+       "hib>d2": "go",
+       "hib>d3": "go"
+      },
+      "status": {
+       "d1": "ok",
+       "d2": "ok",
+       "d3": "ok"
+      },
+      "data": {
+       "hib": "3 個部門",
+       "d1": "2 人",
+       "d2": "3 人",
+       "d3": "1 人"
+      },
+      "tags": {
+       "left": "JOIN FETCH",
+       "right": "共 1 次 SQL"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

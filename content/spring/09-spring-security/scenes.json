@@ -1,0 +1,575 @@
+{
+ "scenes": [
+  {
+   "id": "login",
+   "title": "帳號密碼登入走過哪些元件",
+   "legend": "帳號 alice、角色 USER 是示意用，以表單登入為例。",
+   "nodes": [
+    {
+     "id": "browser",
+     "label": "瀏覽器",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "filter",
+     "label": "登入 Filter",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "mgr",
+     "label": "認證管理",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "sess",
+     "label": "Session",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "ctx",
+     "label": "安全內容",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "uds",
+     "label": "載入帳號",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "enc",
+     "label": "密碼比對",
+     "row": 1,
+     "col": 3
+    }
+   ],
+   "links": [
+    [
+     "browser",
+     "filter"
+    ],
+    [
+     "filter",
+     "mgr"
+    ],
+    [
+     "filter",
+     "ctx"
+    ],
+    [
+     "ctx",
+     "sess"
+    ],
+    [
+     "mgr",
+     "uds"
+    ],
+    [
+     "mgr",
+     "enc"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "送出帳號密碼",
+     "body": "使用者在登入頁送出帳號 alice 與密碼。請求還沒到任何 Controller，先由負責認證的 Filter 接住；表單登入是 <code>UsernamePasswordAuthenticationFilter</code>。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/form.html\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "state": {
+      "on": [
+       "filter"
+      ],
+      "done": [
+       "browser"
+      ],
+      "flow": {
+       "browser>filter": "go"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "包成還沒認證的 Authentication",
+     "body": "Filter 把帳密包成一個 <code>Authentication</code>。這時它只代表「有人自稱 alice」，還沒認證，交給 <code>AuthenticationManager</code>（認證管理）。",
+     "state": {
+      "on": [
+       "mgr"
+      ],
+      "done": [
+       "browser",
+       "filter"
+      ],
+      "flow": {
+       "filter>mgr": "go"
+      },
+      "data": {
+       "mgr": "未認證"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "依名稱載入帳號",
+     "body": "認證管理透過 <code>UserDetailsService</code> 依使用者名稱查出帳號，拿到 <code>UserDetails</code>：帳號、密碼雜湊值與權限。",
+     "state": {
+      "on": [
+       "uds"
+      ],
+      "done": [
+       "browser",
+       "filter",
+       "mgr"
+      ],
+      "flow": {
+       "mgr>uds": "go"
+      },
+      "data": {
+       "mgr": "未認證",
+       "uds": "密碼雜湊值"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "用密碼編碼器比對",
+     "body": "帳號資料裡存的是單向雜湊結果，不是明文。密碼編碼器（<code>PasswordEncoder</code>）拿送來的密碼跟雜湊值比對，相符才算通過。",
+     "state": {
+      "on": [
+       "enc"
+      ],
+      "done": [
+       "browser",
+       "filter",
+       "mgr",
+       "uds"
+      ],
+      "flow": {
+       "mgr>enc": "go"
+      },
+      "status": {
+       "enc": "ok"
+      },
+      "data": {
+       "mgr": "未認證",
+       "uds": "密碼雜湊值",
+       "enc": "相符"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "已認證的身分放進安全內容",
+     "body": "認證成功，得到一個已認證、帶著權限的 <code>Authentication</code>。Filter 把它放進 <code>SecurityContextHolder</code>，這次請求後面的程式都從這裡取得目前的身分。",
+     "state": {
+      "on": [
+       "ctx"
+      ],
+      "done": [
+       "browser",
+       "filter",
+       "mgr",
+       "uds",
+       "enc"
+      ],
+      "flow": {
+       "filter>ctx": "go"
+      },
+      "data": {
+       "mgr": "已認證",
+       "enc": "相符",
+       "ctx": "alice USER"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "安全內容存進 Session",
+     "body": "<code>HttpSessionSecurityContextRepository</code> 把安全內容關聯到容器的 <code>HttpSession</code>，下一個請求才找得回登入身分。",
+     "state": {
+      "on": [
+       "sess"
+      ],
+      "done": [
+       "browser",
+       "filter",
+       "mgr",
+       "uds",
+       "enc",
+       "ctx"
+      ],
+      "flow": {
+       "ctx>sess": "go"
+      },
+      "data": {
+       "mgr": "已認證",
+       "enc": "相符",
+       "ctx": "alice USER",
+       "sess": "安全內容"
+      },
+      "tags": {
+       "left": "POST /login"
+      }
+     }
+    },
+    {
+     "title": "瀏覽器拿到 JSESSIONID",
+     "body": "回應用 Cookie 交付 <code>JSESSIONID</code>。之後瀏覽器每個請求都帶著它，伺服器用它找到 Session 與登入身分。",
+     "state": {
+      "on": [
+       "browser"
+      ],
+      "done": [
+       "filter",
+       "mgr",
+       "uds",
+       "enc",
+       "ctx",
+       "sess"
+      ],
+      "flow": {
+       "browser>filter": "back"
+      },
+      "status": {
+       "browser": "ok"
+      },
+      "data": {
+       "ctx": "alice USER",
+       "sess": "安全內容",
+       "browser": "JSESSIONID"
+      },
+      "tags": {
+       "left": "POST /login",
+       "right": "登入成功"
+      }
+     }
+    },
+    {
+     "title": "密碼不符：認證失敗",
+     "body": "換一個情況：比對不相符就是認證失敗，安全內容裡不會放進身分，也不會存進 Session，使用者要重新登入。這是「你是誰」的問題，跟權限無關。",
+     "state": {
+      "on": [
+       "enc"
+      ],
+      "done": [
+       "browser",
+       "filter",
+       "mgr",
+       "uds"
+      ],
+      "off": [
+       "ctx",
+       "sess"
+      ],
+      "flow": {
+       "mgr>enc": "go"
+      },
+      "status": {
+       "enc": "bad"
+      },
+      "data": {
+       "uds": "密碼雜湊值",
+       "enc": "不符"
+      },
+      "tags": {
+       "left": "POST /login",
+       "right": "認證失敗"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "authz",
+   "title": "登入之後，每個請求怎麼過授權",
+   "legend": "規則照上面的 HttpSecurity 設定；alice 只有 USER 角色，路徑與帳號是示意用。",
+   "nodes": [
+    {
+     "id": "req",
+     "label": "請求",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "load",
+     "label": "讀出身分",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "authz",
+     "label": "授權判斷",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "ctl",
+     "label": "Controller",
+     "row": 0,
+     "col": 3
+    },
+    {
+     "id": "ex",
+     "label": "例外轉換",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "req",
+     "load"
+    ],
+    [
+     "load",
+     "authz"
+    ],
+    [
+     "authz",
+     "ctl"
+    ],
+    [
+     "authz",
+     "ex"
+    ],
+    [
+     "req",
+     "ex"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "/welcome：permitAll 直接放行",
+     "body": "還沒登入的人請求 <code>/welcome</code>。規則是 <code>permitAll()</code>：不需要授權判斷，也不會去 Session 取出身分，直接放行到 Controller。",
+     "state": {
+      "on": [
+       "ctl"
+      ],
+      "done": [
+       "req",
+       "load",
+       "authz"
+      ],
+      "off": [
+       "ex"
+      ],
+      "flow": {
+       "req>load": "go",
+       "load>authz": "go",
+       "authz>ctl": "go"
+      },
+      "status": {
+       "ctl": "ok"
+      },
+      "data": {
+       "load": "不讀 Session",
+       "authz": "permitAll"
+      },
+      "tags": {
+       "left": "GET /welcome"
+      }
+     }
+    },
+    {
+     "title": "/member/profile：先取回身分",
+     "body": "alice 已經登入，帶著 <code>JSESSIONID</code> 請求 <code>/member/profile</code>。Filter 鏈先從 Session 取回安全內容，放進 <code>SecurityContextHolder</code>。",
+     "state": {
+      "on": [
+       "load"
+      ],
+      "done": [
+       "req"
+      ],
+      "off": [
+       "ex"
+      ],
+      "flow": {
+       "req>load": "go"
+      },
+      "data": {
+       "load": "alice USER"
+      },
+      "tags": {
+       "left": "GET /member/profile"
+      }
+     }
+    },
+    {
+     "title": "比對規則：hasAnyRole 通過",
+     "body": "規則照宣告順序比對，第一條符合的是 <code>/member/**</code>，要求 <code>hasAnyRole(\"USER\", \"ADMIN\")</code>。alice 有 USER，通過，請求才送到 Controller。",
+     "state": {
+      "on": [
+       "authz",
+       "ctl"
+      ],
+      "done": [
+       "req",
+       "load"
+      ],
+      "off": [
+       "ex"
+      ],
+      "flow": {
+       "load>authz": "go",
+       "authz>ctl": "go"
+      },
+      "status": {
+       "authz": "ok",
+       "ctl": "ok"
+      },
+      "data": {
+       "load": "alice USER",
+       "authz": "USER 符合"
+      },
+      "tags": {
+       "left": "GET /member/profile",
+       "right": "200"
+      }
+     }
+    },
+    {
+     "title": "/admin/users：已登入，權限不足",
+     "body": "alice 請求 <code>/admin/users</code>，符合 <code>/admin/**</code> 那條，要求 ADMIN。身分有效，但沒有 ADMIN 角色，授權判斷不通過。",
+     "state": {
+      "on": [
+       "authz"
+      ],
+      "done": [
+       "req",
+       "load"
+      ],
+      "off": [
+       "ctl"
+      ],
+      "flow": {
+       "req>load": "go",
+       "load>authz": "go"
+      },
+      "status": {
+       "authz": "bad"
+      },
+      "data": {
+       "load": "alice USER",
+       "authz": "缺 ADMIN"
+      },
+      "tags": {
+       "left": "GET /admin/users"
+      }
+     }
+    },
+    {
+     "title": "權限不足：回 403",
+     "body": "授權判斷丟出拒絕存取的例外，由負責例外轉換的 <code>ExceptionTranslationFilter</code> 接手。使用者已經認證過，所以交給 <code>AccessDeniedHandler</code>，預設的實作回 <code>403</code>。這是授權問題。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter\" target=\"_blank\" rel=\"noopener\">出處</a><a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/web/access/AccessDeniedHandlerImpl.html\" target=\"_blank\" rel=\"noopener\">AccessDeniedHandlerImpl</a>",
+     "state": {
+      "on": [
+       "ex",
+       "req"
+      ],
+      "done": [
+       "load",
+       "authz"
+      ],
+      "off": [
+       "ctl"
+      ],
+      "flow": {
+       "authz>ex": "go",
+       "req>ex": "back"
+      },
+      "status": {
+       "authz": "bad"
+      },
+      "data": {
+       "load": "alice USER",
+       "authz": "缺 ADMIN",
+       "ex": "403"
+      },
+      "tags": {
+       "left": "GET /admin/users",
+       "right": "403"
+      }
+     }
+    },
+    {
+     "title": "沒登入就請求 /member/profile",
+     "body": "沒帶 <code>JSESSIONID</code> 的請求讀不出身分，只是匿名使用者。<code>/member/**</code> 要 USER 或 ADMIN，授權判斷不通過。",
+     "state": {
+      "on": [
+       "authz"
+      ],
+      "done": [
+       "req",
+       "load"
+      ],
+      "off": [
+       "ctl"
+      ],
+      "flow": {
+       "req>load": "go",
+       "load>authz": "go"
+      },
+      "status": {
+       "authz": "bad"
+      },
+      "data": {
+       "load": "匿名",
+       "authz": "未認證"
+      },
+      "tags": {
+       "left": "GET /member/profile"
+      }
+     }
+    },
+    {
+     "title": "還沒認證：要求先登入",
+     "body": "這次使用者還沒認證，例外轉換改走「開始認證」：清掉安全內容，交給 <code>AuthenticationEntryPoint</code> 向用戶端要憑證。表單登入是導向登入頁；HTTP Basic 則回 <code>401</code> 並帶 <code>WWW-Authenticate</code> 標頭。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter\" target=\"_blank\" rel=\"noopener\">出處</a>",
+     "note": {
+      "label": "401 與 403",
+      "text": "還沒認證（不知道是誰）走 <code>AuthenticationEntryPoint</code>；認證過但權限不足走 <code>AccessDeniedHandler</code>。<a class=\"fixsrc\" href=\"https://docs.spring.io/spring-security/reference/servlet/authentication/passwords/basic.html\" target=\"_blank\" rel=\"noopener\">HTTP Basic</a>"
+     },
+     "state": {
+      "on": [
+       "ex",
+       "req"
+      ],
+      "done": [
+       "load",
+       "authz"
+      ],
+      "off": [
+       "ctl"
+      ],
+      "flow": {
+       "authz>ex": "go",
+       "req>ex": "back"
+      },
+      "status": {
+       "authz": "bad"
+      },
+      "data": {
+       "load": "匿名",
+       "authz": "未認證",
+       "ex": "要求登入"
+      },
+      "tags": {
+       "left": "GET /member/profile",
+       "right": "導向登入頁或 401"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
