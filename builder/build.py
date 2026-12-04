@@ -122,6 +122,8 @@ def scene_errors(scenes, html):
         for n in sc.get('nodes', []):
             if 'row' in n and not (isinstance(n['row'], int) and not isinstance(n['row'], bool) and n['row'] >= 0):
                 errs.append('場景 %s 格子 %s 的 row 要是 0 起的整數' % (sid, n.get('id')))
+            if 'col' in n and not (isinstance(n['col'], int) and not isinstance(n['col'], bool) and n['col'] >= 0):
+                errs.append('場景 %s 格子 %s 的 col 要是 0 起的整數' % (sid, n.get('id')))
         if len(set(nodes)) != len(nodes):
             errs.append('場景 %s 的格子 id 重複' % sid)
         links = set()

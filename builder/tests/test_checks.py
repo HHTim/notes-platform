@@ -412,5 +412,7 @@ class TestSceneChecks(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'okk'): self.build(bad)
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['nodes'][0]['row'] = 1.5
         with self.assertRaisesRegex(SystemExit, 'row'): self.build(bad)
+        bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['nodes'][0]['col'] = -1
+        with self.assertRaisesRegex(SystemExit, 'col'): self.build(bad)
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['id'] = 'other'
         with self.assertRaisesRegex(SystemExit, 'flow'): self.build(bad)

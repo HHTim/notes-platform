@@ -52,4 +52,12 @@ assert.ok(S.textWidth('伺服器', 13) < 96);
 assert.strictEqual(S.clampStep(9, 3), 2); assert.strictEqual(S.clampStep(-1, 3), 0); assert.strictEqual(S.clampStep('x', 3), 0);
 assert.strictEqual(S.clampStep('2', 3), 2);
 assert.strictEqual(S.storageKey('interview', 'flash', 'funnel'), 'scene:interview/flash/funnel');
+
+// 資料指定 col：格子放在指定的欄（畫樹用），欄數＝最大 col＋1，沒指定 col 的照原本從左排
+var tree = S.layout([{id:'r',row:0,col:3},{id:'l',row:1,col:1},{id:'rr',row:1,col:5},{id:'x',row:2,col:0},{id:'y',row:2,col:6}], 900);
+assert.strictEqual(tree.cols, 7);
+var st = tree.pos.l.x - tree.pos.x.x;
+assert.strictEqual(tree.pos.r.x - tree.pos.x.x, 3 * st);
+assert.strictEqual(tree.pos.y.x - tree.pos.x.x, 6 * st);
+assert.strictEqual(tree.pos.rr.col, 5);
 console.log('場景純函式測試全部通過');

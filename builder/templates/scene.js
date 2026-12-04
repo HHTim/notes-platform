@@ -2,7 +2,7 @@
    前段是純邏輯（排版、狀態、儲存鍵），node 測試會載入，所以不碰 document；後段才是畫面。 */
 var NotesScene = {
   NODE_W: 96, NODE_MIN: 76, NODE_H: 46, GAP_X: 24, GAP_Y: 64, PAD: 12, TOP: 36,
-  /* 格子排法：資料有指定 row 就照指定排；沒有就寬度夠一列、不夠先把格子縮到最小 80、還不夠才折成平均的幾排。
+  /* 格子排法：資料有指定 row 就照指定排（再指定 col 就放到那一欄，畫樹用）；沒有就寬度夠一列、不夠先把格子縮到最小 80、還不夠才折成平均的幾排。
      回傳每個格子的座標與整張圖的大小（viewBox 單位）；一列放得下就置中 */
   layout: function (nodes, width) {
     var S = NotesScene, n = nodes.length, nodeW = S.NODE_W, rowsOf = [];
@@ -20,6 +20,7 @@ var NotesScene = {
       for (var i = 0; i < n; i++) (rowsOf[Math.floor(i / cols)] = rowsOf[Math.floor(i / cols)] || []).push(nodes[i]);
     }
     var cols = Math.max.apply(null, rowsOf.map(function (r) { return r.length; }));
+    nodes.forEach(function (x) { if (typeof x.col === 'number') cols = Math.max(cols, x.col + 1); });
     if (explicit) {
       var stepE = Math.floor((width - S.PAD * 2 + S.GAP_X) / cols);
       if (stepE - S.GAP_X < S.NODE_W) nodeW = Math.max(S.NODE_MIN, stepE - S.GAP_X);
@@ -27,7 +28,8 @@ var NotesScene = {
     var stepX = nodeW + S.GAP_X, rowStep = S.NODE_H + S.GAP_Y;
     var natural = S.PAD * 2 + cols * stepX - S.GAP_X, ox = Math.round(Math.max(0, (width - natural) / 2)), pos = {};
     rowsOf.forEach(function (row, r) {
-      row.forEach(function (x, c) {
+      row.forEach(function (x, i) {
+        var c = typeof x.col === 'number' ? x.col : i;
         pos[x.id] = { x: S.PAD + ox + c * stepX, y: S.TOP + r * rowStep, w: nodeW, h: S.NODE_H, row: r, col: c };
       });
     });
