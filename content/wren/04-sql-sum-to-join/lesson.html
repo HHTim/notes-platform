@@ -1,5 +1,5 @@
 <!-- 來源：2026-11-15 自己動手安裝 Wren AI 的實作紀錄（查詢都在 DuckDB 2.0.0 對 dbt-labs/jaffle_shop 範例資料實際執行，兩個錯誤訊息是實際打錯時出現的），依 DuckDB 與 PostgreSQL 官方文件整理 · 收錄日期：2026-11-15 -->
-<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>由內往外讀懂一段多層的 SQL</li><li>用 <code>group by</code>、<code>filter</code>、<code>left join</code> 驗證一個欄位怎麼算的</li><li>說出 SQL 實際的執行順序</li><li>從錯誤類型判斷是打錯名字還是型別不對</li></ul></div>
+<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>由內往外讀懂一段多層的 SQL</li><li>用 <code>group by</code>、<code>filter</code>、<code>left join</code> 驗證一個欄位怎麼算的</li><li>說出 SQL 處理各子句的順序</li><li>從錯誤類型判斷是打錯名字還是型別不對</li></ul></div>
 
 <section>
 <p class="era">要回答的問題</p>
@@ -96,17 +96,19 @@ left join ( …第一層的查詢… ) o on o.customer_id = c.customer_id;</code
 </section>
 
 <section>
-<p class="era">from、where、group by、select</p>
+<p class="era">寫的順序和執行順序</p>
 <h3 class="head">SQL 不是照你寫的順序執行</h3>
-<p>書寫時 <code>select</code> 在最前面，實際執行時它幾乎排最後：<a class="fixsrc" href="https://www.postgresql.org/docs/current/sql-select.html" target="_blank" rel="noopener">出處</a></p>
-<div class="tablewrap"><table><thead><tr><th>順序</th><th>子句</th><th>做什麼</th></tr></thead><tbody>
-<tr><td>1</td><td><code>from</code>、<code>join</code></td><td>決定資料從哪些表來、怎麼接</td></tr>
-<tr><td>2</td><td><code>where</code></td><td>一列一列篩選</td></tr>
-<tr><td>3</td><td><code>group by</code></td><td>分組，計算聚合函式</td></tr>
-<tr><td>4</td><td><code>having</code></td><td>篩選分組之後的結果</td></tr>
-<tr><td>5</td><td><code>select</code></td><td>算出要輸出的欄位、取別名</td></tr>
-<tr><td>6</td><td><code>order by</code></td><td>排序</td></tr>
+<p>書寫時 <code>select</code> 在最前面，處理時它排到第 5：<a class="fixsrc" href="https://www.postgresql.org/docs/current/sql-select.html" target="_blank" rel="noopener">出處</a></p>
+<div class="tablewrap"><table><thead><tr><th>執行順序</th><th>子句</th><th>寫的時候排第幾</th><th>做什麼</th></tr></thead><tbody>
+<tr><td>1</td><td><code>from</code>、<code>join</code></td><td>2</td><td>決定資料從哪些表來、怎麼接</td></tr>
+<tr><td>2</td><td><code>where</code></td><td>3</td><td>分組之前，一列一列篩選</td></tr>
+<tr><td>3</td><td><code>group by</code></td><td>4</td><td>分組，計算聚合函式</td></tr>
+<tr><td>4</td><td><code>having</code></td><td>5</td><td>分組之後，一組一組篩選</td></tr>
+<tr><td>5</td><td><code>select</code></td><td>1</td><td>算出要輸出的欄位、取別名</td></tr>
+<tr><td>6</td><td><code>order by</code></td><td>6</td><td>排序</td></tr>
+<tr><td>7</td><td><code>limit</code></td><td>7</td><td>只留前幾列</td></tr>
 </tbody></table></div>
+<p class="muted">這是概念上的處理順序，資料庫真正執行時可能調換步驟，只要結果一樣。PostgreSQL 官方把 <code>group by</code> 和 <code>having</code> 算成同一步，另外還有 <code>with</code>、<code>distinct</code>、<code>union</code> 幾步，所以編號跟這張表不同。<code>select</code> 裡取的別名，在 PostgreSQL 可以用在 <code>group by</code>、<code>order by</code>，不能用在 <code>where</code>、<code>having</code>；其他資料庫的規定不一定一樣。<a class="fixsrc" href="https://www.postgresql.org/docs/current/sql-select.html" target="_blank" rel="noopener">出處</a></p>
 <p>這個順序解釋了下面這段為什麼不能跑：</p>
 <pre><code>select sum(credit_card_amount + coupon_amount) as 加總
 from orders
@@ -168,7 +170,7 @@ Did you mean "abs"?</code></pre>
 <li><code>group by</code> 分組後各算一次；<code>filter (where …)</code> 讓單一個聚合只算符合條件的列。</li>
 <li><code>left join</code> 保留左表每一列，對不到的填 NULL；<code>inner join</code> 會把對不到的列丟掉。</li>
 <li>浮點數用 <code>abs(a - b) &lt; 很小的數</code> 比較，不用 <code>=</code>。</li>
-<li>執行順序是 from、where、group by、having、select、order by，所以 <code>where</code> 裡不能用聚合函式。</li>
+<li>執行順序是 from、where、group by、having、select、order by、limit，跟寫的順序不同；<code>where</code> 在分組前，所以裡面不能用聚合函式，要篩分組後的結果用 <code>having</code>。</li>
 <li><code>sum</code>、<code>avg</code> 這類聚合函式跳過 NULL；要把 NULL 當 0 算，用 <code>coalesce(x, 0)</code>。</li>
 <li><code>Catalog Error</code> 先查表名、函式名有沒有打錯；<code>Binder Error</code> 先查欄位名、型別、括號與子句的位置。</li>
 </ul></div>
