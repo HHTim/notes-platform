@@ -516,6 +516,7 @@ tmpfs            50M   18M   32M  36% /data</code></pre>
 <figcaption>rm 只刪掉名字；只要還有行程的檔案描述子指著，inode 和資料都還在，空間就不會回來。</figcaption>
 </figure>
 <p>解法兩種：重啟那個行程（描述子關了，空間就回來），或像上面那樣把 <code>/proc/PID/fd/4</code> 截成 0 位元組，不必重啟。截之前一定要先用 lsof 或 <code>ls -l /proc/PID/fd</code> 確認號碼。Java 行程的第 3 號是 JDK 自己的 <code>lib/modules</code> 檔（後面「網路」那段的 <code>ls -l /proc/920/fd</code> 看得到），實驗裡把它截成 0 之後，這個容器裡的 java 一啟動就報 <code>NoClassDefFoundError: java/lang/Object</code>，只能把容器重建。清日誌時，對還在寫的檔案用 <code>: &gt; app.log</code> 先截斷，不要直接刪。</p>
+<div class="scene" data-scene="disk-full"></div>
 <p>截斷之後行程能不能「照常寫」，要看它開檔的方式。附加模式（Java 的 <code>FileOutputStream(…, true)</code>，上面的 LogKeeper 就是）每次都寫到檔尾，截斷後從 0 開始長；一般模式會照舊在原本的位置繼續寫，前面那段變成沒有實際占空間的空洞，ls 看起來一樣大。實跑對照：</p>
 <pre><code>$ exec 3&gt;plain.log;  head -c 31457280 /dev/zero &gt;&amp;3   # 一般模式開檔，寫 30 MB
 $ exec 4&gt;&gt;append.log; head -c 31457280 /dev/zero &gt;&amp;4  # 附加模式開檔，寫 30 MB

@@ -1,0 +1,264 @@
+{
+ "scenes": [
+  {
+   "id": "ng-route-match",
+   "title": "Router 由上而下比對網址，先到先得",
+   "legend": "路由表照課文〈設定路由與出口〉那段；使用者 42、43 是示意用。",
+   "nodes": [
+    {
+     "id": "url",
+     "label": "網址",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "r0",
+     "label": "'' 轉址",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "home",
+     "label": "home",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "users",
+     "label": "users/:id",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "any",
+     "label": "**",
+     "row": 1,
+     "col": 3
+    },
+    {
+     "id": "outlet",
+     "label": "router-outlet",
+     "row": 2,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "url",
+     "r0"
+    ],
+    [
+     "r0",
+     "home"
+    ],
+    [
+     "home",
+     "users"
+    ],
+    [
+     "users",
+     "any"
+    ],
+    [
+     "users",
+     "outlet"
+    ],
+    [
+     "any",
+     "outlet"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "點連結，網址變了",
+     "body": "使用者點 <code>[routerLink]=\"['/users', user.id]\"</code>，網址變成 <code>/users/42</code>。這是單頁應用程式，不會整頁重新載入，接下來由 Router 決定要顯示哪個元件。",
+     "state": {
+      "on": [
+       "url"
+      ],
+      "data": {
+       "url": "/users/42"
+      }
+     }
+    },
+    {
+     "title": "第一條：'' 搭配 pathMatch: 'full'",
+     "body": "空路徑那條寫了 <code>pathMatch: 'full'</code>，整段網址要完全相符（也就是空的）才轉址到 home。<code>/users/42</code> 不符，往下一條。",
+     "state": {
+      "on": [
+       "r0"
+      ],
+      "done": [
+       "url"
+      ],
+      "flow": {
+       "url>r0": "go"
+      },
+      "status": {
+       "r0": "off"
+      },
+      "data": {
+       "url": "/users/42",
+       "r0": "不符"
+      }
+     }
+    },
+    {
+     "title": "第二條：home",
+     "body": "<code>home</code> 跟 <code>/users/42</code> 不符，再往下。",
+     "state": {
+      "on": [
+       "home"
+      ],
+      "done": [
+       "url"
+      ],
+      "flow": {
+       "r0>home": "go"
+      },
+      "status": {
+       "r0": "off",
+       "home": "off"
+      },
+      "data": {
+       "url": "/users/42",
+       "r0": "不符",
+       "home": "不符"
+      }
+     }
+    },
+    {
+     "title": "第三條：users/:id 相符",
+     "body": "<code>users/:id</code> 的 <code>:id</code> 是路徑參數，配上 42。找到第一條相符的就停，後面的 <code>**</code> 不再比對。",
+     "state": {
+      "on": [
+       "users"
+      ],
+      "done": [
+       "url"
+      ],
+      "flow": {
+       "home>users": "go"
+      },
+      "status": {
+       "r0": "off",
+       "home": "off",
+       "users": "ok"
+      },
+      "data": {
+       "url": "/users/42",
+       "users": "id = 42"
+      }
+     }
+    },
+    {
+     "title": "載入元件，放進 router-outlet",
+     "body": "這條路由用 <code>loadComponent</code>，到這時才載入 <code>user.component</code> 這份程式檔，把 <code>UserComponent</code> 放進樣板裡的 <code>&lt;router-outlet /&gt;</code>。",
+     "state": {
+      "on": [
+       "outlet"
+      ],
+      "done": [
+       "url",
+       "users"
+      ],
+      "flow": {
+       "users>outlet": "go"
+      },
+      "status": {
+       "users": "ok",
+       "outlet": "ok"
+      },
+      "data": {
+       "url": "/users/42",
+       "users": "id = 42",
+       "outlet": "UserComponent"
+      }
+     }
+    },
+    {
+     "title": "切到 /users/43：元件被重用",
+     "body": "網址改成 <code>/users/43</code>，配到的還是同一條路由，所以同一個 UserComponent 被重用、不重新建立。訂閱 <code>paramMap</code> 的程式收到 43；只讀一次 <code>snapshot</code> 的程式還停在 42。",
+     "state": {
+      "on": [
+       "users",
+       "outlet"
+      ],
+      "done": [
+       "url"
+      ],
+      "flow": {
+       "users>outlet": "go"
+      },
+      "status": {
+       "users": "ok",
+       "outlet": "ok"
+      },
+      "data": {
+       "url": "/users/43",
+       "users": "id = 43",
+       "outlet": "同一個元件"
+      }
+     },
+     "note": {
+      "label": "讀參數的兩種寫法",
+      "text": "<code>this.route.snapshot.paramMap.get('id')</code> 只讀一次；<code>this.route.paramMap.subscribe(…)</code> 跟著變化。同一個元件會被重用時要用後者。"
+     }
+    },
+    {
+     "title": "打錯網址：前三條都不符",
+     "body": "網址是 <code>/userz</code>。<code>''</code>、<code>home</code>、<code>users/:id</code> 都配不上，最後一條 <code>**</code> 什麼網址都能配，把它接住。",
+     "state": {
+      "on": [
+       "any"
+      ],
+      "done": [
+       "url"
+      ],
+      "flow": {
+       "users>any": "go"
+      },
+      "status": {
+       "r0": "off",
+       "home": "off",
+       "users": "off",
+       "any": "ok"
+      },
+      "data": {
+       "url": "/userz",
+       "any": "相符"
+      }
+     },
+     "note": {
+      "label": "為什麼 ** 一定放最後",
+      "text": "比對由上而下、先到先得。** 放在第一條的話，每個網址都先被它配走，整個網站永遠顯示 404。"
+     }
+    },
+    {
+     "title": "顯示 404 元件",
+     "body": "<code>**</code> 那條載入 <code>NotFoundComponent</code>，放進同一個 router-outlet。",
+     "state": {
+      "on": [
+       "outlet"
+      ],
+      "done": [
+       "url",
+       "any"
+      ],
+      "flow": {
+       "any>outlet": "go"
+      },
+      "status": {
+       "any": "ok",
+       "outlet": "ok"
+      },
+      "data": {
+       "url": "/userz",
+       "outlet": "NotFound"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

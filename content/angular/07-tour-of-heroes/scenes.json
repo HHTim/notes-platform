@@ -1,0 +1,296 @@
+{
+ "scenes": [
+  {
+   "id": "ng-search-stream",
+   "title": "搜尋框打字，三個運算子決定送不送請求",
+   "legend": "打字的時間點與字串是示意用。伺服器是教學用的 angular-in-memory-web-api，在瀏覽器端模擬。",
+   "nodes": [
+    {
+     "id": "inp",
+     "label": "搜尋框",
+     "row": 0
+    },
+    {
+     "id": "deb",
+     "label": "等停手",
+     "row": 0
+    },
+    {
+     "id": "dist",
+     "label": "略過重複",
+     "row": 0
+    },
+    {
+     "id": "sw",
+     "label": "只留最新",
+     "row": 0
+    },
+    {
+     "id": "view",
+     "label": "畫面",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "srv",
+     "label": "伺服器",
+     "row": 1,
+     "col": 3
+    }
+   ],
+   "links": [
+    [
+     "inp",
+     "deb"
+    ],
+    [
+     "deb",
+     "dist"
+    ],
+    [
+     "dist",
+     "sw"
+    ],
+    [
+     "sw",
+     "srv"
+    ],
+    [
+     "sw",
+     "view"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "打了一個字",
+     "body": "使用者在搜尋框打「疾」，<code>search('疾')</code> 把字串塞進 <code>searchTerms</code>（一個 <code>Subject</code>，可以手動塞值的資料流）。第一關 <code>debounceTime(300)</code> 先不放行，開始計時。",
+     "state": {
+      "on": [
+       "deb"
+      ],
+      "done": [
+       "inp"
+      ],
+      "flow": {
+       "inp>deb": "go"
+      },
+      "data": {
+       "inp": "疾",
+       "deb": "等 300ms"
+      }
+     }
+    },
+    {
+     "title": "300 毫秒內又打字",
+     "body": "還不到 300 毫秒就打成「疾風」。<code>debounceTime</code> 重新計時，前一個「疾」直接作廢，不往下送。",
+     "state": {
+      "on": [
+       "deb"
+      ],
+      "done": [
+       "inp"
+      ],
+      "flow": {
+       "inp>deb": "go"
+      },
+      "data": {
+       "inp": "疾風",
+       "deb": "重新計時"
+      }
+     }
+    },
+    {
+     "title": "停手 300 毫秒，放行",
+     "body": "使用者停手滿 300 毫秒，「疾風」往下送。<code>distinctUntilChanged()</code> 跟上一次送出的字串比，之前沒送過，放行。",
+     "state": {
+      "on": [
+       "dist"
+      ],
+      "done": [
+       "inp",
+       "deb"
+      ],
+      "flow": {
+       "deb>dist": "go"
+      },
+      "status": {
+       "dist": "ok"
+      },
+      "data": {
+       "inp": "疾風",
+       "dist": "疾風"
+      }
+     }
+    },
+    {
+     "title": "switchMap 送出請求 1",
+     "body": "<code>switchMap</code> 拿到「疾風」，呼叫 <code>heroService.searchHeroes('疾風')</code>，送出 <code>GET api/heroes/?name=疾風</code>。",
+     "state": {
+      "on": [
+       "srv"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "dist",
+       "sw"
+      ],
+      "flow": {
+       "dist>sw": "go",
+       "sw>srv": "go"
+      },
+      "status": {
+       "dist": "ok"
+      },
+      "data": {
+       "inp": "疾風",
+       "dist": "疾風",
+       "sw": "請求 1",
+       "srv": "處理請求 1"
+      }
+     }
+    },
+    {
+     "title": "回應還沒到，又來新字串",
+     "body": "請求 1 還沒回來，使用者又打成「疾風俠」並停手。新字串通過前兩關到了 switchMap，switchMap 改訂新的請求，請求 1 被放掉：就算它之後回來，也不會送到畫面。",
+     "state": {
+      "on": [
+       "sw"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "dist"
+      ],
+      "flow": {
+       "inp>deb": "go",
+       "deb>dist": "go",
+       "dist>sw": "go"
+      },
+      "status": {
+       "dist": "ok",
+       "srv": "off"
+      },
+      "data": {
+       "inp": "疾風俠",
+       "dist": "疾風俠",
+       "sw": "改訂新的",
+       "srv": "請求 1 作廢"
+      }
+     },
+     "note": {
+      "label": "放掉的請求會被取消",
+      "text": "HttpClient 的請求在完成前被取消訂閱，會中止那個請求；搭配 switchMap 時，過時的請求就這樣被清掉。 <a class=\"fixsrc\" href=\"https://angular.dev/guide/http/making-requests#http-observables\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    },
+    {
+     "title": "送出請求 2",
+     "body": "switchMap 送出 <code>GET api/heroes/?name=疾風俠</code>。",
+     "state": {
+      "on": [
+       "srv"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "dist",
+       "sw"
+      ],
+      "flow": {
+       "sw>srv": "go"
+      },
+      "status": {
+       "dist": "ok"
+      },
+      "data": {
+       "inp": "疾風俠",
+       "sw": "請求 2",
+       "srv": "處理請求 2"
+      }
+     }
+    },
+    {
+     "title": "請求 2 回來",
+     "body": "伺服器回傳名字含「疾風俠」的英雄清單，回到 <code>heroes$</code> 這條資料流。",
+     "state": {
+      "on": [
+       "sw"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "dist",
+       "srv"
+      ],
+      "flow": {
+       "sw>srv": "back"
+      },
+      "status": {
+       "dist": "ok",
+       "srv": "ok"
+      },
+      "data": {
+       "inp": "疾風俠",
+       "sw": "1 位英雄",
+       "srv": "請求 2 完成"
+      }
+     }
+    },
+    {
+     "title": "async 管道更新畫面",
+     "body": "樣板用 <code>heroes$ | async</code> 訂閱這條資料流，結果一到就更新清單。畫面上只會出現最新那次搜尋的結果。",
+     "state": {
+      "on": [
+       "view"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "dist",
+       "sw",
+       "srv"
+      ],
+      "flow": {
+       "sw>view": "go"
+      },
+      "status": {
+       "dist": "ok",
+       "srv": "ok",
+       "view": "ok"
+      },
+      "data": {
+       "inp": "疾風俠",
+       "view": "疾風俠"
+      }
+     }
+    },
+    {
+     "title": "刪掉一個字又打回來",
+     "body": "使用者在 300 毫秒內刪掉「俠」又打回去。停手後送下來的還是「疾風俠」，跟上一次一樣，<code>distinctUntilChanged()</code> 把它擋下，不會再送一次相同的請求。",
+     "state": {
+      "on": [
+       "dist"
+      ],
+      "done": [
+       "inp",
+       "deb",
+       "view"
+      ],
+      "flow": {
+       "deb>dist": "go"
+      },
+      "status": {
+       "dist": "off",
+       "view": "ok"
+      },
+      "data": {
+       "inp": "疾風俠",
+       "dist": "同上次",
+       "view": "疾風俠"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

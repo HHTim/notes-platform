@@ -1,0 +1,542 @@
+{
+ "scenes": [
+  {
+   "id": "wren-compile",
+   "title": "改完 YAML 之後，三個指令各讀什麼、產出什麼",
+   "legend": "指令輸出照課文實跑；「新增一個欄位」那兩步是課中練習的情境。",
+   "nodes": [
+    {
+     "id": "yaml",
+     "label": "YAML 檔",
+     "row": 0
+    },
+    {
+     "id": "val",
+     "label": "validate",
+     "row": 0
+    },
+    {
+     "id": "build",
+     "label": "build",
+     "row": 0
+    },
+    {
+     "id": "mdl",
+     "label": "mdl.json",
+     "row": 0
+    },
+    {
+     "id": "idx",
+     "label": "索引",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "eng",
+     "label": "引擎",
+     "row": 1,
+     "col": 3
+    }
+   ],
+   "links": [
+    [
+     "yaml",
+     "val"
+    ],
+    [
+     "val",
+     "build"
+    ],
+    [
+     "build",
+     "mdl"
+    ],
+    [
+     "mdl",
+     "idx"
+    ],
+    [
+     "mdl",
+     "eng"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "人寫的只有 YAML",
+     "body": "專案裡人編輯的是 <code>models/customers/metadata.yml</code>、<code>models/orders/metadata.yml</code> 兩個模型檔和 <code>relationships.yml</code>。引擎不讀這些檔，要先跑三個指令。",
+     "state": {
+      "on": [
+       "yaml"
+      ],
+      "data": {
+       "yaml": "2 模型 1 關聯"
+      }
+     }
+    },
+    {
+     "title": "validate：只檢查結構",
+     "body": "<code>wren context validate</code> 印出 <code>Valid — 2 models, 0 views, 1 relationships.</code>。數字要跟自己寫的檔案對得起來；它不產生任何檔案。",
+     "state": {
+      "on": [
+       "val"
+      ],
+      "done": [
+       "yaml"
+      ],
+      "flow": {
+       "yaml>val": "go"
+      },
+      "status": {
+       "val": "ok"
+      },
+      "data": {
+       "yaml": "2 模型 1 關聯",
+       "val": "Valid"
+      }
+     },
+     "note": {
+      "label": "它不檢查的",
+      "text": "說明裡寫的筆數對不對、規則檔跟模型檔有沒有互相矛盾，validate 都不管，要自己用 SQL 查證。"
+     }
+    },
+    {
+     "title": "build：合成一個 mdl.json",
+     "body": "<code>wren context build</code> 把模型檔、關聯檔和專案設定合成 <code>target/mdl.json</code>，印出 <code>Built: 2 models, 0 views</code>。這個檔案不要手改、不進 Git，隨時可以從 YAML 重新產生。",
+     "state": {
+      "on": [
+       "build",
+       "mdl"
+      ],
+      "done": [
+       "yaml",
+       "val"
+      ],
+      "flow": {
+       "build>mdl": "go"
+      },
+      "status": {
+       "val": "ok",
+       "mdl": "ok"
+      },
+      "data": {
+       "yaml": "2 模型 1 關聯",
+       "val": "Valid",
+       "mdl": "2 models"
+      }
+     }
+    },
+    {
+     "title": "memory index：照 mdl.json 建索引",
+     "body": "<code>wren memory index</code> 把 2 個模型、16 個欄位、1 條關聯各轉成一筆向量（一串代表意思的數字），共 19 項，另外自動產生 7 組範例問答。索引放在 <code>.wren/memory/</code>。",
+     "state": {
+      "on": [
+       "idx"
+      ],
+      "done": [
+       "yaml",
+       "val",
+       "build",
+       "mdl"
+      ],
+      "flow": {
+       "mdl>idx": "go"
+      },
+      "status": {
+       "val": "ok",
+       "mdl": "ok",
+       "idx": "ok"
+      },
+      "data": {
+       "yaml": "2 模型 1 關聯",
+       "val": "Valid",
+       "mdl": "2 models",
+       "idx": "19 項"
+      }
+     },
+     "note": {
+      "label": "第一次很慢",
+      "text": "嵌入模型要從 Hugging Face 下載，實測第一次花了兩分鐘以上、畫面沒有進度。看最後一行出現 <code>Indexed 19 schema items, 7 seed queries.</code> 就是成功。"
+     }
+    },
+    {
+     "title": "查詢時引擎也讀 mdl.json",
+     "body": "<code>wren dry-plan</code> 和 <code>wren --sql</code> 都由引擎照 mdl.json 翻譯 SQL，不需要索引；索引只用在「用意思找相關的模型與舊問答」。",
+     "state": {
+      "on": [
+       "eng"
+      ],
+      "done": [
+       "yaml",
+       "val",
+       "build",
+       "mdl",
+       "idx"
+      ],
+      "flow": {
+       "mdl>eng": "go"
+      },
+      "status": {
+       "val": "ok",
+       "mdl": "ok",
+       "idx": "ok",
+       "eng": "ok"
+      },
+      "data": {
+       "yaml": "2 模型 1 關聯",
+       "val": "Valid",
+       "mdl": "2 models",
+       "idx": "19 項"
+      }
+     }
+    },
+    {
+     "title": "改了 YAML、沒有重新 build",
+     "body": "在 orders 的模型檔新增一個欄位，直接用 <code>wren --sql</code> 查它。引擎讀的還是上次編譯的 mdl.json，裡面沒有這個欄位，所以查不到。",
+     "state": {
+      "on": [
+       "yaml",
+       "eng"
+      ],
+      "done": [
+       "val",
+       "build"
+      ],
+      "flow": {
+       "mdl>eng": "go"
+      },
+      "status": {
+       "mdl": "bad",
+       "eng": "bad"
+      },
+      "data": {
+       "yaml": "多一個欄位",
+       "mdl": "舊內容",
+       "idx": "舊內容"
+      }
+     }
+    },
+    {
+     "title": "照順序重跑三個指令",
+     "body": "重跑 validate、build，mdl.json 才有新欄位，引擎就查得到；索引也照新的 mdl.json 重建，新欄位的說明才找得到。規則檔改過之後，索引同樣要重建。",
+     "state": {
+      "on": [
+       "idx"
+      ],
+      "done": [
+       "yaml",
+       "val",
+       "build",
+       "mdl",
+       "eng"
+      ],
+      "flow": {
+       "mdl>idx": "go"
+      },
+      "status": {
+       "val": "ok",
+       "mdl": "ok",
+       "idx": "ok",
+       "eng": "ok"
+      },
+      "data": {
+       "yaml": "多一個欄位",
+       "val": "Valid",
+       "mdl": "新內容",
+       "idx": "新內容"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "wren-agent",
+   "title": "一句「營收多少」怎麼變成 1103.0",
+   "legend": "照專案骨架 AGENTS.md 規定的步驟；SQL、翻譯結果與答案照課文實跑。最後一步 store 在這個專案沒有實測。",
+   "nodes": [
+    {
+     "id": "q",
+     "label": "問題",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "rules",
+     "label": "規則檔",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "mem",
+     "label": "記憶索引",
+     "row": 0,
+     "col": 2
+    },
+    {
+     "id": "agent",
+     "label": "AI 代理人",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "eng",
+     "label": "Wren 引擎",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "db",
+     "label": "DuckDB",
+     "row": 2,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "q",
+     "agent"
+    ],
+    [
+     "rules",
+     "agent"
+    ],
+    [
+     "mem",
+     "agent"
+    ],
+    [
+     "agent",
+     "eng"
+    ],
+    [
+     "eng",
+     "db"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "問題交給 AI 代理人",
+     "body": "使用者問「營收多少」。AI 代理人（會自己下指令、跑查詢的 AI 工具，例如 Claude Code）照 <code>AGENTS.md</code> 的步驟回答，不直接看資料庫就寫 SQL。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q"
+      ],
+      "flow": {
+       "q>agent": "go"
+      },
+      "data": {
+       "q": "營收多少"
+      }
+     }
+    },
+    {
+     "title": "先讀業務規則",
+     "body": "<code>wren context instructions</code> 讀出 <code>knowledge/rules/</code> 的規則：營收只算 <code>status = 'completed'</code> 的訂單，算法是 <code>sum(amount)</code>。一段對話裡只有第一題要讀。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q",
+       "rules"
+      ],
+      "flow": {
+       "rules>agent": "go"
+      },
+      "data": {
+       "q": "營收多少",
+       "rules": "completed"
+      }
+     },
+     "note": {
+      "label": "為什麼要先讀",
+      "text": "不寫下來的話，「營收」可以算全部訂單（1672）也可以只算已送達（1103），模型每次都要自己猜。"
+     }
+    },
+    {
+     "title": "fetch：拿相關的模型與欄位",
+     "body": "<code>wren memory fetch -q \"營收多少\"</code> 用意思找出相關的模型、欄位和說明。這個專案只有兩個模型，所以兩個模型的全部欄位都印出來。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem"
+      ],
+      "flow": {
+       "mem>agent": "go"
+      },
+      "data": {
+       "q": "營收多少",
+       "rules": "completed",
+       "mem": "2 個模型"
+      }
+     }
+    },
+    {
+     "title": "recall：找以前問過的相近問題",
+     "body": "<code>wren memory recall -q \"營收多少\" --limit 3</code> 找回三筆，全是建索引時自動產生的範例（例如 <code>Total credit_card_amount in orders</code>），沒有一筆跟營收有關，因為還沒存過確認過的問答。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem"
+      ],
+      "flow": {
+       "mem>agent": "go"
+      },
+      "data": {
+       "q": "營收多少",
+       "rules": "completed",
+       "mem": "3 筆範例"
+      }
+     }
+    },
+    {
+     "title": "用模型的名字寫 SQL",
+     "body": "代理人寫出 <code>SELECT sum(amount) FROM orders WHERE status = 'completed'</code>。這裡的 <code>orders</code> 是模型的名字，不是資料庫的表名，這種 SQL 叫語意 SQL。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem"
+      ],
+      "data": {
+       "q": "營收多少",
+       "rules": "completed",
+       "agent": "語意 SQL"
+      }
+     }
+    },
+    {
+     "title": "引擎照 mdl.json 翻譯",
+     "body": "<code>wren --sql</code> 先把語意 SQL 交給引擎。引擎把 <code>orders</code> 換成 <code>jaffle_shop.\"main\".orders</code>，9 個欄位裡只取用到的 <code>amount</code>、<code>status</code>。<code>wren dry-plan</code> 印出的就是這一步的結果。",
+     "state": {
+      "on": [
+       "eng"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem",
+       "agent"
+      ],
+      "flow": {
+       "agent>eng": "go"
+      },
+      "status": {
+       "eng": "ok"
+      },
+      "data": {
+       "q": "營收多少",
+       "agent": "語意 SQL",
+       "eng": "翻譯好"
+      }
+     },
+     "note": {
+      "label": "沒寫成模型的表",
+      "text": "SQL 裡寫 <code>raw_orders</code> 會在這一步被擋下：<code>table 'wren.public.raw_orders' not found</code>。引擎只在自己的模型清單裡找，不會去問資料庫。"
+     }
+    },
+    {
+     "title": "翻譯後的 SQL 送進 DuckDB",
+     "body": "到這一步才連資料庫。DuckDB 執行翻譯後的查詢，算出 <code>1103.0</code>。",
+     "state": {
+      "on": [
+       "db"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem",
+       "agent",
+       "eng"
+      ],
+      "flow": {
+       "eng>db": "go"
+      },
+      "status": {
+       "eng": "ok",
+       "db": "ok"
+      },
+      "data": {
+       "q": "營收多少",
+       "eng": "翻譯好",
+       "db": "1103.0"
+      }
+     },
+     "note": {
+      "label": "連不上時",
+      "text": "圖形化工具用讀寫模式連著同一個 DuckDB 檔時，這一步會報 <code>Could not set lock on file</code>。<code>wren dry-plan</code> 不連資料庫，所以不受影響。"
+     }
+    },
+    {
+     "title": "答案回到代理人",
+     "body": "結果印成表格回到代理人：<code>sum(amount) 1103.0</code>。不經過 Wren、直接對資料庫查同一段也是 1103，翻譯沒有改變查詢的意思。",
+     "state": {
+      "on": [
+       "agent"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "mem",
+       "eng",
+       "db"
+      ],
+      "flow": {
+       "agent>eng": "back",
+       "eng>db": "back"
+      },
+      "status": {
+       "eng": "ok",
+       "db": "ok"
+      },
+      "data": {
+       "q": "營收多少",
+       "agent": "1103.0",
+       "db": "1103.0"
+      }
+     }
+    },
+    {
+     "title": "store：把確認過的問答存起來",
+     "body": "<code>wren memory store --nl \"營收多少\" --sql \"…\"</code> 把問句和 SQL 寫成 <code>knowledge/sql/</code> 裡的一個 Markdown 檔並更新索引。下次有人問意思相近的問題，recall 就找得到這一筆。",
+     "state": {
+      "on": [
+       "mem"
+      ],
+      "done": [
+       "q",
+       "rules",
+       "agent",
+       "eng",
+       "db"
+      ],
+      "flow": {
+       "agent>mem": "go"
+      },
+      "status": {
+       "mem": "ok"
+      },
+      "data": {
+       "q": "營收多少",
+       "agent": "1103.0",
+       "mem": "多 1 筆"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

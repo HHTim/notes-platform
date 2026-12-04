@@ -1,0 +1,258 @@
+{
+ "scenes": [
+  {
+   "id": "disk-full",
+   "title": "磁碟滿了：從寫入失敗查到還開著的已刪檔",
+   "legend": "輸出照課文實跑（50 MB 的 tmpfs 掛在 /data）；前四步與後四步是兩次實驗，第二次由 LogKeeper（PID 386）開著日誌。",
+   "nodes": [
+    {
+     "id": "dd",
+     "label": "寫入失敗"
+    },
+    {
+     "id": "df",
+     "label": "df -h"
+    },
+    {
+     "id": "dus",
+     "label": "du -sh"
+    },
+    {
+     "id": "dua",
+     "label": "du -ah"
+    },
+    {
+     "id": "rm",
+     "label": "rm 日誌"
+    },
+    {
+     "id": "cmp",
+     "label": "df 對 du"
+    },
+    {
+     "id": "lsof",
+     "label": "lsof +L1"
+    },
+    {
+     "id": "trunc",
+     "label": "截斷 fd 4"
+    }
+   ],
+   "links": [
+    [
+     "dd",
+     "df"
+    ],
+    [
+     "df",
+     "dus"
+    ],
+    [
+     "dus",
+     "dua"
+    ],
+    [
+     "dua",
+     "rm"
+    ],
+    [
+     "rm",
+     "cmp"
+    ],
+    [
+     "cmp",
+     "lsof"
+    ],
+    [
+     "lsof",
+     "trunc"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "寫不進去",
+     "body": "<code>dd</code> 往 <code>/data/batch/more.bin</code> 寫 10 MB，報 <code>No space left on device</code>，結束碼 1。",
+     "state": {
+      "on": [
+       "dd"
+      ],
+      "status": {
+       "dd": "bad"
+      },
+      "data": {
+       "dd": "No space"
+      }
+     }
+    },
+    {
+     "title": "df -h：哪個檔案系統滿了",
+     "body": "<code>df -h /data</code> 印出 <code>50M 50M 0 100%</code>。df 看的是檔案系統實際被占用的區塊。",
+     "state": {
+      "on": [
+       "df"
+      ],
+      "done": [
+       "dd"
+      ],
+      "flow": {
+       "dd>df": "go"
+      },
+      "status": {
+       "dd": "bad",
+       "df": "bad"
+      },
+      "data": {
+       "dd": "No space",
+       "df": "100%"
+      }
+     }
+    },
+    {
+     "title": "du -sh：哪個目錄大",
+     "body": "<code>du -sh /data/*</code> 印出 <code>20M /data/batch</code>、<code>30M /data/logs</code>。du 從目錄往下走，把看得到的檔案加總。",
+     "state": {
+      "on": [
+       "dus"
+      ],
+      "done": [
+       "dd",
+       "df"
+      ],
+      "flow": {
+       "df>dus": "go"
+      },
+      "status": {
+       "dd": "bad",
+       "df": "bad"
+      },
+      "data": {
+       "dd": "No space",
+       "df": "100%",
+       "dus": "logs 30M"
+      }
+     }
+    },
+    {
+     "title": "du -ah 排序：哪個檔案大",
+     "body": "<code>du -ah /data | sort -rh | head -5</code> 列出最大的幾個，<code>/data/logs/app.log</code> 一個就 30M。<code>sort -h</code> 認得 K、M、G，<code>-r</code> 由大到小。",
+     "state": {
+      "on": [
+       "dua"
+      ],
+      "done": [
+       "dd",
+       "df",
+       "dus"
+      ],
+      "flow": {
+       "dus>dua": "go"
+      },
+      "status": {
+       "dd": "bad",
+       "df": "bad"
+      },
+      "data": {
+       "df": "100%",
+       "dus": "logs 30M",
+       "dua": "app.log 30M"
+      }
+     }
+    },
+    {
+     "title": "有人直接 rm 掉日誌",
+     "body": "第二次實驗：Java 程式 LogKeeper（PID 386）用附加模式開著 <code>app.log</code> 不關。這時直接 <code>rm /data/logs/app.log</code>，只刪掉了名字。",
+     "state": {
+      "on": [
+       "rm"
+      ],
+      "done": [
+       "df",
+       "dus",
+       "dua"
+      ],
+      "flow": {
+       "dua>rm": "go"
+      },
+      "data": {
+       "dua": "app.log 30M",
+       "rm": "名字刪了"
+      }
+     }
+    },
+    {
+     "title": "df 沒降，跟 du 對不上",
+     "body": "<code>df -h /data</code> 還是 <code>49M 97%</code>，<code>du -sh /data</code> 卻只有 <code>18M</code>。差的 30 MB 是一個「沒有名字、但還被開著」的檔案：du 從目錄走看不到它，df 看區塊還算著它。",
+     "state": {
+      "on": [
+       "cmp"
+      ],
+      "done": [
+       "rm"
+      ],
+      "flow": {
+       "rm>cmp": "go"
+      },
+      "status": {
+       "cmp": "bad"
+      },
+      "data": {
+       "rm": "名字刪了",
+       "cmp": "97% / 18M"
+      }
+     }
+    },
+    {
+     "title": "lsof +L1：誰還開著",
+     "body": "<code>lsof +L1 /data</code> 列出已經沒有名字（連結數 0）但還開著的檔案：<code>java 386 … 4w … NLINK 0 … app.log (deleted)</code>。<code>4w</code> 是第 4 號檔案描述子、開來寫。",
+     "state": {
+      "on": [
+       "lsof"
+      ],
+      "done": [
+       "rm",
+       "cmp"
+      ],
+      "flow": {
+       "cmp>lsof": "go"
+      },
+      "status": {
+       "cmp": "bad"
+      },
+      "data": {
+       "cmp": "97% / 18M",
+       "lsof": "386 fd 4w"
+      }
+     }
+    },
+    {
+     "title": "截斷 fd 4，空間回來",
+     "body": "<code>: &gt; /proc/386/fd/4</code> 把它截成 0 位元組，不必重啟行程。<code>df -h /data</code> 變成 <code>18M 36%</code>，跟 du 對得上了。另一種解法是重啟那個行程，描述子關了空間就回來。",
+     "state": {
+      "on": [
+       "trunc"
+      ],
+      "done": [
+       "rm",
+       "cmp",
+       "lsof"
+      ],
+      "flow": {
+       "lsof>trunc": "go"
+      },
+      "status": {
+       "trunc": "ok"
+      },
+      "data": {
+       "lsof": "386 fd 4w",
+       "trunc": "36%"
+      }
+     },
+     "note": {
+      "label": "截之前先確認號碼",
+      "text": "先用 lsof 或 <code>ls -l /proc/PID/fd</code> 確認是哪一號。實驗裡誤把 Java 行程的第 3 號（JDK 自己的 lib/modules）截成 0，java 一啟動就報 <code>NoClassDefFoundError</code>，只能重建容器。"
+     }
+    }
+   ]
+  }
+ ]
+}

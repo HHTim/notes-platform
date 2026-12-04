@@ -1,0 +1,250 @@
+{
+ "scenes": [
+  {
+   "id": "ng-lifecycle",
+   "title": "一個子元件從建立到銷毀，hook 依序被呼叫",
+   "legend": "子元件是 app-course-card，課程 A、B 是示意用。圖上略過 ngDoCheck 與 ngAfterContent… 那幾個不常用的 hook。",
+   "nodes": [
+    {
+     "id": "parent",
+     "label": "父元件",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "ctor",
+     "label": "constructor",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "chg",
+     "label": "ngOnChanges",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "init",
+     "label": "ngOnInit",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "view",
+     "label": "ngAfterViewInit",
+     "row": 2,
+     "col": 2
+    },
+    {
+     "id": "dest",
+     "label": "ngOnDestroy",
+     "row": 2,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "parent",
+     "ctor"
+    ],
+    [
+     "parent",
+     "chg"
+    ],
+    [
+     "ctor",
+     "chg"
+    ],
+    [
+     "chg",
+     "init"
+    ],
+    [
+     "init",
+     "view"
+    ],
+    [
+     "view",
+     "dest"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "父元件的樣板放了子元件",
+     "body": "父元件樣板寫了 <code>&lt;app-course-card [course]=\"selectedCourse\" /&gt;</code>，目前選的是課程 A。Angular 要建立這個子元件。",
+     "state": {
+      "on": [
+       "parent"
+      ],
+      "data": {
+       "parent": "選課程 A"
+      }
+     }
+    },
+    {
+     "title": "constructor：先把類別建出來",
+     "body": "Angular 先執行類別的建構函式。用 <code>inject()</code> 拿服務就發生在這個時候（建構期間）；這時 <code>course</code> 還沒有值，所以初始化邏輯不放這裡。",
+     "state": {
+      "on": [
+       "ctor"
+      ],
+      "done": [
+       "parent"
+      ],
+      "flow": {
+       "parent>ctor": "go"
+      },
+      "data": {
+       "parent": "選課程 A",
+       "ctor": "course 未設定"
+      }
+     },
+     "note": {
+      "label": "不算 hook",
+      "text": "constructor 是 TypeScript 類別本身的建構函式，不是 Angular 的生命週期 hook。"
+     }
+    },
+    {
+     "title": "ngOnChanges：輸入值第一次綁上",
+     "body": "父元件的 <code>selectedCourse</code> 送進子元件的 <code>course</code>。元件有綁定的輸入值、而且值變了，所以呼叫 <code>ngOnChanges</code>；第一次一定排在 <code>ngOnInit</code> 前面。",
+     "state": {
+      "on": [
+       "chg"
+      ],
+      "done": [
+       "parent",
+       "ctor"
+      ],
+      "flow": {
+       "parent>chg": "go"
+      },
+      "data": {
+       "parent": "選課程 A",
+       "chg": "course = A"
+      }
+     }
+    },
+    {
+     "title": "ngOnInit：初值就緒，只跑一次",
+     "body": "輸入初值都到齊了，執行一次初始化，例如請服務拿資料：<code>this.courses = this.courseService.getCourses()</code>。",
+     "state": {
+      "on": [
+       "init"
+      ],
+      "done": [
+       "parent",
+       "ctor",
+       "chg"
+      ],
+      "flow": {
+       "chg>init": "go"
+      },
+      "data": {
+       "parent": "選課程 A",
+       "chg": "course = A",
+       "init": "第 1 次"
+      }
+     }
+    },
+    {
+     "title": "ngAfterViewInit：檢視建好了",
+     "body": "中間還會依序跑 <code>ngDoCheck</code>、<code>ngAfterContentInit</code>、<code>ngAfterContentChecked</code>。到這一步，元件自己的檢視與裡面的子元件都建立完成，<code>@ViewChild</code> 查到的結果可以用了。",
+     "state": {
+      "on": [
+       "view"
+      ],
+      "done": [
+       "parent",
+       "ctor",
+       "chg",
+       "init"
+      ],
+      "flow": {
+       "init>view": "go"
+      },
+      "data": {
+       "parent": "選課程 A",
+       "chg": "course = A",
+       "init": "第 1 次",
+       "view": "ViewChild 可用"
+      }
+     },
+     "note": {
+      "label": "ViewChild 的時機",
+      "text": "預設 <code>static: false</code> 的查詢在 ngAfterViewInit 之前才解析，在 ngOnInit 裡拿到的是 undefined。"
+     }
+    },
+    {
+     "title": "父元件換成課程 B",
+     "body": "父元件的 <code>selectedCourse</code> 改成課程 B。輸入值變了，<code>ngOnChanges</code> 再被呼叫一次；<code>ngOnInit</code> 不會再跑，所以「輸入值變了要重算」的邏輯放在 ngOnChanges。",
+     "state": {
+      "on": [
+       "chg"
+      ],
+      "done": [
+       "parent",
+       "ctor",
+       "init",
+       "view"
+      ],
+      "flow": {
+       "parent>chg": "go"
+      },
+      "data": {
+       "parent": "選課程 B",
+       "chg": "course = B",
+       "init": "第 1 次"
+      }
+     }
+    },
+    {
+     "title": "輸入沒變，ngOnChanges 不呼叫",
+     "body": "變更偵測又檢查一輪，但父元件傳的還是課程 B，沒有任何輸入值變動，<code>ngOnChanges</code> 這輪不會被呼叫。",
+     "state": {
+      "on": [
+       "parent"
+      ],
+      "done": [
+       "ctor",
+       "init",
+       "view"
+      ],
+      "status": {
+       "chg": "off"
+      },
+      "data": {
+       "parent": "還是課程 B",
+       "chg": "不呼叫",
+       "init": "第 1 次"
+      }
+     }
+    },
+    {
+     "title": "ngOnDestroy：退場前清理",
+     "body": "子元件不再顯示在頁面上時（例如被 <code>@if</code> 隱藏、或導覽到別的頁面），Angular 銷毀它，銷毀前呼叫一次 <code>ngOnDestroy</code>：取消訂閱、清計時器、釋放資源。",
+     "state": {
+      "on": [
+       "dest"
+      ],
+      "done": [
+       "ctor",
+       "chg",
+       "init",
+       "view"
+      ],
+      "flow": {
+       "view>dest": "go"
+      },
+      "data": {
+       "dest": "取消訂閱"
+      }
+     },
+     "note": {
+      "label": "什麼時候會銷毀",
+      "text": "元件不再顯示在頁面上時就會被銷毀，例如被 @if 隱藏或導覽到另一頁。 <a class=\"fixsrc\" href=\"https://angular.dev/guide/components/lifecycle#ngondestroy\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     }
+    }
+   ]
+  }
+ ]
+}
