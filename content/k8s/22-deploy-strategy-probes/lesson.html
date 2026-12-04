@@ -262,7 +262,7 @@ strategy:
 <p>探針是 kubelet 定期對容器做的診斷，依結果重啟不健康的容器，或停止把流量送給還沒準備好的容器。<a class="fixsrc" href="https://v1-36.docs.kubernetes.io/docs/concepts/workloads/pods/probes/" target="_blank" rel="noopener">出處</a> kubelet 是每台節點上替大腦照顧容器的那個程式（〈壞掉的時候〉講過它會就地重開崩潰的容器）。〈OpenShift 部署實戰〉叫它們存活檢查、就緒檢查，是同一件事。</p>
 <div class="tablewrap"><table><thead><tr><th>探針</th><th>回答什麼</th><th>失敗了會怎樣</th><th>什麼時候跑</th></tr></thead><tbody>
 <tr><th>啟動（startup）</th><td>程式啟動完了沒</td><td>kubelet 殺掉容器，照重啟政策處理</td><td>只在啟動時；設了它，成功之前另外兩種都不跑</td></tr>
-<tr><th>存活（liveness）</th><td>還活著嗎，需不需要重開</td><td>連續失敗超過容忍次數，kubelet 重啟這個容器</td><td>整個生命週期；不等就緒探針</td></tr>
+<tr><th>存活（liveness）</th><td>還活著嗎，需不需要重開</td><td>連續失敗達到容忍次數，kubelet 重啟這個容器</td><td>整個生命週期；不等就緒探針</td></tr>
 <tr><th>就緒（readiness）</th><td>現在能收流量嗎</td><td>不重啟；Service 不再把流量送給它</td><td>整個生命週期</td></tr>
 </tbody></table></div>
 <p class="muted">出處：<a class="fixsrc" href="https://v1-36.docs.kubernetes.io/docs/concepts/workloads/pods/probes/" target="_blank" rel="noopener">Kubernetes 探針頁</a></p>
@@ -307,6 +307,7 @@ teller-7584757db5-gdq6t 1/1 Running 重啟=1            ← 被重啟了一次
 $ kubectl get events --field-selector involvedObject.name=teller-7584757db5-gdq6t（節錄）
 Unhealthy   Liveness probe failed: HTTP probe failed with statuscode: 503
 Killing     Container teller failed liveness probe, will be restarted</code></pre>
+<div class="scene" data-scene="probes"></div>
 <p><strong>實跑：啟動慢卻沒有啟動探針。</strong>另一支程式在初始化時要花 40 秒（HTTP 伺服器在這段期間還沒開），只設了存活探針（每 5 秒、失敗 3 次）：</p>
 <pre><code>          livenessProbe:             # 沒有 startupProbe：一開機就開始檢查
             httpGet:
@@ -337,7 +338,6 @@ Killing     Container teller failed liveness probe, will be restarted</code></pr
 <li>它應該只反映真的無法自己恢復的失敗，例如死結</li>
 <li>實作錯誤可能導致連鎖故障：高負載時容器反而被重啟、剩下的 Pod 負擔更重<a class="fixsrc" href="https://v1-36.docs.kubernetes.io/docs/concepts/workloads/pods/probes/" target="_blank" rel="noopener">出處</a></li>
 </ul>
-<div class="scene" data-scene="probes"></div>
 <p class="formula">啟動探針給慢啟動的程式時間；存活失敗重啟；就緒失敗只是先不送流量</p>
 
 <div class="drill">
