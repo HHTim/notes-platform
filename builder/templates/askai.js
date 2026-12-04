@@ -5,6 +5,7 @@ var NotesAsk = {
      不然「私」會變成「私わたし」送出去。選取切在讀音中間時只剩半個標籤，一樣拿掉。 */
   stripReadings: function (html) {
     var s = String(html || '')
+      .replace(/<([a-z][\w-]*)\b[^>]*\shidden(?:="[^"]*")?[^>]*>[\s\S]*?<\/\1>/gi, '')   // 收起來的解析（還沒作答的練習）不送出去
       .replace(/<(rt|rp)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
       .replace(/^[\s\S]*?<\/rt>/i, function (m) { return /<rt\b/i.test(m) ? m : ''; })   // 開頭半截：…</rt>
       .replace(/<rt\b[^>]*>[\s\S]*$/i, '')                                               // 結尾半截：<rt>…
@@ -93,6 +94,7 @@ var NotesAsk = {
       busy: function () { return busy; },
       reset: function () { gen++; chat = null; turns = 0; busy = false; },
       ask: function (q, ctx, onChunk) {
+        if (busy) return Promise.resolve('busy');   // 還在等上一題（例如連按兩次 Enter）：不再送一次、不多花額度
         var my = gen;
         busy = true;
         var text = turns ? q : NotesAsk.buildPrompt({ module: ctx.module, lesson: ctx.lesson, section: ctx.section,
@@ -163,7 +165,7 @@ if (typeof document !== 'undefined' && typeof ASKAI_CONFIG !== 'undefined') (fun
       .then(function (m) {
         var app = m[0].initializeApp(Object.assign({}, FIREBASE_CONFIG, { appId: CFG.app_id }), 'askai');
         if (local) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;   // 本機用除錯碼，步驟在 docs/ask-ai-setup.md
-        m[1].initializeAppCheck(app, { provider: new m[1].ReCaptchaEnterpriseProvider(CFG.recaptcha_site_key), isTokenAutoRefreshEnabled: true });
+        m[1].initializeAppCheck(app, { provider: new m[1].ReCaptchaEnterpriseProvider(CFG.recaptcha_site_key) });
         var ai = m[2].getAI(app, { backend: new m[2].GoogleAIBackend(), useLimitedUseAppCheckTokens: true });
         return m[2].getGenerativeModel(ai, { model: CFG.model, systemInstruction: NotesAsk.systemText(CFG.lang) });
       });
@@ -279,7 +281,7 @@ if (typeof document !== 'undefined' && typeof ASKAI_CONFIG !== 'undefined') (fun
   function send(retryText) {
     var ta = panel.querySelector('textarea'), log = panel.querySelector('.aa-log'), sendBtn = panel.querySelector('.aa-send');
     var q = retryText || ta.value.trim();
-    if (!q || !ctx) return;
+    if (!q || !ctx || sess.busy()) return;
     if (!retryText) { log.appendChild(el('div', 'aa-q', esc(q))); ta.value = ''; }
     var ans = el('div', 'aa-a', '<p>…</p>'); log.appendChild(ans); log.scrollTop = log.scrollHeight;
     sendBtn.disabled = true;

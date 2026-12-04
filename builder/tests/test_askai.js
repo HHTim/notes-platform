@@ -8,6 +8,9 @@ assert.strictEqual(A.stripReadings('<ruby>私<rp>(</rp><rt class="x">わたし</
 assert.strictEqual(A.stripReadings('<rt>わたし</rt></ruby>が'), 'が');
 assert.strictEqual(A.stripReadings('<ruby><rt>わたし</rt></ruby>'), '');
 assert.strictEqual(A.stripReadings('たし</rt></ruby>が'), 'が');          // 選取從讀音中間開始
+// 選取跨過還沒作答的課中練習：收起來的解析（hidden）不能跟著送出去
+assert.strictEqual(A.stripReadings('<p>題目</p><p class="dexp" hidden="">答案是 <code>B</code>，因為…</p><p>下一段</p>'), '題目下一段');
+assert.strictEqual(A.stripReadings('<div class="drill"><p>問</p><p class="dexp" hidden=""><span class="dtr">整句</span>解析</p></div>後'), '問後');
 assert.strictEqual(A.stripReadings('私<rt>わた'), '私');                 // 選取停在讀音中間
 assert.strictEqual(A.stripReadings('A&lt;B &amp; C<br>下一行'), 'A<B & C\n下一行');
 assert.strictEqual(A.stripReadings('  多個   空白\t '), '多個 空白');
@@ -117,6 +120,15 @@ var CTX = { module: '日文', lesson: '助詞', section: 'が', context: '前後
   assert.ok(err5, '等太久要失敗，不能一直卡住');
   assert.strictEqual(A.classifyError(err5), 'other');
   assert.strictEqual(s5.busy(), false);
+
+  // 還在等回答時又送一次（連按兩次 Enter）：第二次不送出、不多花額度
+  var hold = fakeModel(['hang']);
+  var s6 = A.session(function () { return Promise.resolve(hold.model); }, { waitMs: 30 });
+  var first6 = s6.ask('第一次', CTX, function () {}).catch(function () {});
+  assert.strictEqual(await s6.ask('第二次', CTX, function () {}), 'busy');
+  await new Promise(function (r) { setTimeout(r, 0); });
+  assert.strictEqual(hold.sent.length, 1);
+  await first6;
 
   console.log('問 AI 純函式測試全部通過');
 })().catch(function (e) { console.error(e); process.exit(1); });

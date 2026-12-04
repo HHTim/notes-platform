@@ -396,6 +396,10 @@ class TestAskAiStyle(unittest.TestCase):
         self.svg = (ROOT / 'builder' / 'templates' / 'icons.svg').read_text(encoding='utf-8')
         self.js = (ROOT / 'builder' / 'templates' / 'askai.js').read_text(encoding='utf-8')
 
+    def test_no_background_token_refresh(self):
+        # 每問一題本來就拿一張只能用一次的通行證；背景自動更新只會多花 reCAPTCHA 每月 1 萬次的免費驗證
+        self.assertNotIn('isTokenAutoRefreshEnabled: true', self.js)
+
     def test_styles_exist(self):
         for sel in ('.askbtn', '.askai', '.askai .aa-log', '.askai .aa-note'):
             self.assertIn(sel + '{', self.css.replace(' {', '{'))
