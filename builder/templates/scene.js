@@ -67,6 +67,11 @@ var NotesScene = {
     for (var i = 0; i < str.length; i++) w += (str.charCodeAt(i) > 0x2E7F ? 1 : 0.56) * px;
     return Math.round(w * 100) / 100;
   },
+  /* 格子字放在中心 cx：放得下就置中；放不下就壓縮成 maxW 寬、從左邊起點畫（Safari 置中會照壓縮前的寬度算） */
+  fitAttrs: function (cx, str, px, maxW) {
+    if (NotesScene.textWidth(str, px) > maxW) return { x: cx - maxW / 2, anchor: 'start', textLength: maxW };
+    return { x: cx, anchor: 'middle', textLength: null };
+  },
   clampStep: function (n, total) {
     var v = parseInt(n, 10);
     if (isNaN(v) || v < 0) return 0;
@@ -86,8 +91,10 @@ if (typeof document !== 'undefined') (function () {
   }
   /* 格子裡的字：超過可用寬度就壓縮字距與字形，字還是讀得到，不會超出框 */
   function fitText(attrs, text, px, maxW) {
+    var f = NotesScene.fitAttrs(attrs.x, text, px, maxW);
+    attrs.x = f.x; attrs['text-anchor'] = f.anchor;
     var e = el('text', attrs, text);
-    if (NotesScene.textWidth(text, px) > maxW) { e.setAttribute('textLength', maxW); e.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+    if (f.textLength) { e.setAttribute('textLength', f.textLength); e.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
     return e;
   }
   /* 被擋掉的小圓點：直線走到一半就往下掉；折線就照原路走 */

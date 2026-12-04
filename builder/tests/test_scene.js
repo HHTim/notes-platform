@@ -60,4 +60,9 @@ var st = tree.pos.l.x - tree.pos.x.x;
 assert.strictEqual(tree.pos.r.x - tree.pos.x.x, 3 * st);
 assert.strictEqual(tree.pos.y.x - tree.pos.x.x, 6 * st);
 assert.strictEqual(tree.pos.rr.col, 5);
+// 格子字太長要壓縮時，改成從左邊算好起點（Safari 置中會照壓縮前的寬度算，字會往左跑出框）
+var f1 = S.fitAttrs(100, 'DispatcherServlet', 13, 80);
+assert.deepStrictEqual(f1, { x: 60, anchor: 'start', textLength: 80 });
+var f2 = S.fitAttrs(100, '暫存區', 13, 80);
+assert.deepStrictEqual(f2, { x: 100, anchor: 'middle', textLength: null });
 console.log('場景純函式測試全部通過');
