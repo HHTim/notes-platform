@@ -1,0 +1,234 @@
+{
+ "scenes": [
+  {
+   "id": "s3lambda",
+   "title": "S3 觸發 Lambda：誰能呼叫看資源型政策，跑起來能碰什麼看執行角色",
+   "legend": "Bucket 名稱 uploads 與 DynamoDB 表是示意用。資源型政策掛在 Lambda 函式上，畫成一格是為了看它在哪一步檢查。",
+   "nodes": [
+    {
+     "id": "user",
+     "label": "使用者",
+     "row": 0
+    },
+    {
+     "id": "bkt",
+     "label": "uploads",
+     "row": 0
+    },
+    {
+     "id": "pol",
+     "label": "資源型政策",
+     "row": 0
+    },
+    {
+     "id": "fn",
+     "label": "Lambda 函式",
+     "row": 0
+    },
+    {
+     "id": "oth",
+     "label": "別的 Bucket",
+     "row": 1,
+     "col": 2
+    },
+    {
+     "id": "ddb",
+     "label": "DynamoDB 表",
+     "row": 1,
+     "col": 3
+    }
+   ],
+   "links": [
+    [
+     "user",
+     "bkt"
+    ],
+    [
+     "bkt",
+     "pol"
+    ],
+    [
+     "pol",
+     "fn"
+    ],
+    [
+     "fn",
+     "ddb"
+    ],
+    [
+     "pol",
+     "oth"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "使用者上傳物件到 uploads",
+     "body": "使用者把檔案上傳到 Bucket <code>uploads</code>。這個 Bucket 設了事件通知：有新物件就呼叫 Lambda 函式。",
+     "state": {
+      "on": [
+       "user",
+       "bkt"
+      ],
+      "flow": {
+       "user>bkt": "go"
+      },
+      "data": {
+       "bkt": "新物件"
+      },
+      "off": [
+       "oth"
+      ]
+     }
+    },
+    {
+     "title": "S3 去呼叫 Lambda：呼叫者是 S3 服務",
+     "body": "接下來呼叫 Lambda 的不是使用者，是 S3 服務本身。S3 沒有可以附加身分型政策的身分，所以授權要寫在被呼叫的那一邊。",
+     "state": {
+      "on": [
+       "pol"
+      ],
+      "done": [
+       "user",
+       "bkt"
+      ],
+      "flow": {
+       "bkt>pol": "go"
+      },
+      "tags": {
+       "left": "呼叫者：S3 服務",
+       "right": "動作：lambda:InvokeFunction"
+      },
+      "off": [
+       "oth"
+      ]
+     }
+    },
+    {
+     "title": "Lambda 的資源型政策：三件事都對上",
+     "body": "政策寫著：Principal 是 S3 服務、Action 是 <code>lambda:InvokeFunction</code>、條件限定來源是 uploads 這個 Bucket。三件事都對上，允許。",
+     "state": {
+      "on": [
+       "pol"
+      ],
+      "done": [
+       "user",
+       "bkt"
+      ],
+      "status": {
+       "pol": "ok"
+      },
+      "data": {
+       "pol": "Allow"
+      },
+      "tags": {
+       "left": "誰、做什麼、從哪來",
+       "right": "來源＝uploads，符合"
+      },
+      "off": [
+       "oth"
+      ]
+     }
+    },
+    {
+     "title": "允許後，函式開始執行",
+     "body": "通過檢查，Lambda 執行函式，拿到這個新物件的事件資料。",
+     "state": {
+      "on": [
+       "fn"
+      ],
+      "done": [
+       "user",
+       "bkt",
+       "pol"
+      ],
+      "flow": {
+       "pol>fn": "go"
+      },
+      "status": {
+       "pol": "ok"
+      },
+      "data": {
+       "pol": "Allow",
+       "fn": "執行中"
+      },
+      "off": [
+       "oth"
+      ]
+     }
+    },
+    {
+     "title": "函式要寫 DynamoDB：換執行角色上場",
+     "body": "函式跑起來之後要把檔案資訊寫進 DynamoDB 表，這時看的是函式的執行角色有沒有給寫入權限。方向反過來了：函式主動去呼叫別的服務，所以用 Role。",
+     "note": {
+      "label": "兩個方向分開",
+      "text": "資源型政策回答「誰可以呼叫這個函式」；執行角色回答「函式跑起來可以碰什麼」。Lambda 在函式被呼叫時自動承接（assume）執行角色，程式裡不要自己再呼叫 <code>sts:AssumeRole</code>。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "ddb"
+      ],
+      "done": [
+       "user",
+       "bkt",
+       "pol",
+       "fn"
+      ],
+      "flow": {
+       "fn>ddb": "go"
+      },
+      "status": {
+       "pol": "ok",
+       "ddb": "ok"
+      },
+      "data": {
+       "pol": "Allow",
+       "fn": "用執行角色",
+       "ddb": "寫入一筆"
+      },
+      "tags": {
+       "right": "執行角色：可寫這張表"
+      },
+      "off": [
+       "oth"
+      ]
+     }
+    },
+    {
+     "title": "別的 Bucket 也想觸發：條件不符",
+     "body": "另一個 Bucket 也設了事件通知指向同一個函式。Principal、Action 都一樣，但來源不是 uploads，條件對不上，沒有任何 Allow 適用，隱含拒絕，函式不會被執行。",
+     "note": {
+      "label": "為什麼要加來源條件",
+      "text": "只寫「S3 服務可以呼叫」而不限定來源，任何 Bucket 都能觸發這個函式。官方範例也示範用來源帳號、來源 Bucket 的條件來放行或擋掉。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "oth",
+       "pol"
+      ],
+      "off": [
+       "fn",
+       "ddb"
+      ],
+      "flow": {
+       "pol>oth": "back"
+      },
+      "status": {
+       "pol": "bad"
+      },
+      "drops": {
+       "pol>oth": "條件不符"
+      },
+      "data": {
+       "oth": "事件通知",
+       "pol": "沒有 Allow"
+      },
+      "tags": {
+       "left": "呼叫者：S3 服務",
+       "right": "來源≠uploads，拒絕"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

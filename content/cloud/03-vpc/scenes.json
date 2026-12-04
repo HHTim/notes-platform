@@ -1,0 +1,265 @@
+{
+ "scenes": [
+  {
+   "id": "natout",
+   "title": "私有 EC2 經 NAT Gateway 連外，回程怎麼找回來",
+   "legend": "IGW 是 Internet Gateway。所有 IP 位址都是示意用；圖下方左邊是封包的來源與目的，右邊是這一步查的路由。",
+   "nodes": [
+    {
+     "id": "ec2",
+     "label": "私有 EC2"
+    },
+    {
+     "id": "nat",
+     "label": "NAT Gateway"
+    },
+    {
+     "id": "igw",
+     "label": "IGW"
+    },
+    {
+     "id": "srv",
+     "label": "外部伺服器"
+    }
+   ],
+   "links": [
+    [
+     "ec2",
+     "nat"
+    ],
+    [
+     "nat",
+     "igw"
+    ],
+    [
+     "igw",
+     "srv"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "私有 EC2 發出請求",
+     "body": "私有子網路裡的 EC2 只有私有位址 <code>10.0.2.15</code>，要連外部伺服器 <code>198.51.100.7</code>。封包先過這台 EC2 的 Security Group 與子網路的 Network ACL 出站檢查。",
+     "state": {
+      "on": [
+       "ec2"
+      ],
+      "data": {
+       "ec2": "10.0.2.15"
+      },
+      "tags": {
+       "left": "10.0.2.15 → 198.51.100.7",
+       "right": "SG、NACL 出站檢查"
+      }
+     }
+    },
+    {
+     "title": "私有路由表：預設路由指向 NAT Gateway",
+     "body": "目的地不在 VPC 的範圍裡，<code>local</code> 那條對不上，只剩預設路由 <code>0.0.0.0/0</code>，下一站是 NAT Gateway。NAT Gateway 建在公開子網路裡。",
+     "state": {
+      "on": [
+       "nat"
+      ],
+      "done": [
+       "ec2"
+      ],
+      "flow": {
+       "ec2>nat": "go"
+      },
+      "data": {
+       "ec2": "10.0.2.15"
+      },
+      "tags": {
+       "left": "10.0.2.15 → 198.51.100.7",
+       "right": "私有路由表：0.0.0.0/0 → NAT"
+      }
+     }
+    },
+    {
+     "title": "NAT Gateway 換掉來源位址，記下這條連線",
+     "body": "NAT Gateway 把來源從 EC2 的私有位址換掉（來源網路位址轉換，SNAT），並記住「這條連線是 10.0.2.15 發出的」，回程才找得回來。",
+     "note": {
+      "label": "換成哪個位址",
+      "text": "公開的 NAT Gateway 先把來源換成它自己在公開子網路的私有位址（圖上的 <code>10.0.1.20</code>），出 VPC 時再由 Internet Gateway 對到 NAT Gateway 的 Elastic IP。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "nat"
+      ],
+      "done": [
+       "ec2"
+      ],
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "記下連線"
+      },
+      "tags": {
+       "left": "10.0.1.20 → 198.51.100.7",
+       "right": "來源換掉了"
+      }
+     }
+    },
+    {
+     "title": "公開路由表把它送到 Internet Gateway",
+     "body": "公開子網路的路由表，預設路由 <code>0.0.0.0/0</code> 指向 Internet Gateway。",
+     "state": {
+      "on": [
+       "igw"
+      ],
+      "done": [
+       "ec2",
+       "nat"
+      ],
+      "flow": {
+       "nat>igw": "go"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "記下連線"
+      },
+      "tags": {
+       "left": "10.0.1.20 → 198.51.100.7",
+       "right": "公開路由表：0.0.0.0/0 → IGW"
+      }
+     }
+    },
+    {
+     "title": "Internet Gateway 一對一換成 Elastic IP，送出去",
+     "body": "Internet Gateway 把私有位址一對一換成對應的公有位址 <code>203.0.113.5</code>（NAT Gateway 的 Elastic IP），封包才上網際網路。外部伺服器只看得到這個位址，看不到 10.0.2.15。",
+     "state": {
+      "on": [
+       "srv"
+      ],
+      "done": [
+       "ec2",
+       "nat",
+       "igw"
+      ],
+      "flow": {
+       "igw>srv": "go"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "記下連線",
+       "igw": "換成 EIP"
+      },
+      "tags": {
+       "left": "203.0.113.5 → 198.51.100.7",
+       "right": "IGW：一對一轉換"
+      }
+     }
+    },
+    {
+     "title": "回應回到 Internet Gateway",
+     "body": "外部伺服器回應給 <code>203.0.113.5</code>。Internet Gateway 把目的換回 NAT Gateway 的私有位址 <code>10.0.1.20</code>，送進 VPC。",
+     "state": {
+      "on": [
+       "igw"
+      ],
+      "done": [
+       "nat",
+       "ec2"
+      ],
+      "flow": {
+       "igw>srv": "back"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "記下連線",
+       "igw": "換回私有"
+      },
+      "tags": {
+       "left": "198.51.100.7 → 203.0.113.5",
+       "right": "回程"
+      }
+     }
+    },
+    {
+     "title": "送回 NAT Gateway",
+     "body": "封包到了 NAT Gateway，目的還是 NAT Gateway 自己的位址 <code>10.0.1.20</code>。",
+     "state": {
+      "on": [
+       "nat"
+      ],
+      "done": [
+       "igw",
+       "ec2"
+      ],
+      "flow": {
+       "nat>igw": "back"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "查連線紀錄"
+      },
+      "tags": {
+       "left": "198.51.100.7 → 10.0.1.20",
+       "right": "回程"
+      }
+     }
+    },
+    {
+     "title": "查到連線紀錄，換回 10.0.2.15",
+     "body": "NAT Gateway 查剛才記下的連線，知道這是 10.0.2.15 發出去那條的回應，把目的換回 <code>10.0.2.15</code>，送回私有 EC2。",
+     "state": {
+      "on": [
+       "ec2"
+      ],
+      "done": [
+       "nat",
+       "igw",
+       "srv"
+      ],
+      "flow": {
+       "ec2>nat": "back"
+      },
+      "status": {
+       "ec2": "ok"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "對到了"
+      },
+      "tags": {
+       "left": "198.51.100.7 → 10.0.2.15",
+       "right": "一來一回完成"
+      }
+     }
+    },
+    {
+     "title": "外面主動連進來：沒有連線紀錄，丟掉",
+     "body": "換成外面主動送一個新連線到 <code>203.0.113.5</code>。封包一樣到得了 NAT Gateway，但查不到「裡面先發出去」的紀錄，不知道要給誰，直接丟掉。NAT Gateway 只讓內部主動往外。",
+     "note": {
+      "label": "跟 Internet Gateway 比",
+      "text": "公開子網路裡有公有位址的 EC2，是 Internet Gateway 一對一對應，外面可以主動連進來（Security Group 允許的話）。私有 EC2 走 NAT Gateway 是多對一，外面連不進來。公開的 NAT Gateway 不接受網際網路主動連入。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "nat"
+      ],
+      "off": [
+       "ec2"
+      ],
+      "flow": {
+       "nat>igw": "back"
+      },
+      "status": {
+       "nat": "bad"
+      },
+      "drops": {
+       "nat>igw": "沒有連線紀錄"
+      },
+      "data": {
+       "ec2": "10.0.2.15",
+       "nat": "丟掉"
+      },
+      "tags": {
+       "left": "198.51.100.7 → 203.0.113.5",
+       "right": "只能由內往外"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,264 @@
+{
+ "scenes": [
+  {
+   "id": "failover",
+   "title": "Multi-AZ：主要端故障，同一個 Endpoint 換人接",
+   "legend": "執行個體部署（Multi-AZ DB instance）：a 在 AZ a、b 在 AZ b。格子下方是它現在的角色。",
+   "nodes": [
+    {
+     "id": "app",
+     "label": "應用程式",
+     "row": 0
+    },
+    {
+     "id": "ep",
+     "label": "RDS Endpoint",
+     "row": 0
+    },
+    {
+     "id": "a",
+     "label": "執行個體 a",
+     "row": 0
+    },
+    {
+     "id": "b",
+     "label": "執行個體 b",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "app",
+     "ep"
+    ],
+    [
+     "ep",
+     "a"
+    ],
+    [
+     "a",
+     "b"
+    ],
+    [
+     "ep",
+     "b"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "應用程式只認 Endpoint",
+     "body": "應用程式的連線設定寫的是 RDS 給的 Endpoint（一個 DNS 名稱），不是哪台機器的 IP。",
+     "state": {
+      "on": [
+       "app",
+       "ep"
+      ],
+      "flow": {
+       "app>ep": "go"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "Primary",
+       "b": "Standby"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a"
+      }
+     }
+    },
+    {
+     "title": "Endpoint 指到 Primary",
+     "body": "現在 DNS 把 Endpoint 解析到 AZ a 的執行個體 a，它是 Primary，承接所有讀寫。",
+     "state": {
+      "on": [
+       "a"
+      ],
+      "done": [
+       "app",
+       "ep"
+      ],
+      "flow": {
+       "ep>a": "go"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "Primary",
+       "b": "Standby"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a"
+      }
+     }
+    },
+    {
+     "title": "每筆寫入同步複寫到 Standby",
+     "body": "執行個體部署用同步複寫：寫入同時送到 AZ b 的 Standby。Standby 平常只是待命。",
+     "note": {
+      "label": "Standby 不分擔讀取",
+      "text": "這種部署的 Standby 不能拿來承接讀取流量；要分擔讀取，用 Read Replica 或 Multi-AZ DB 叢集。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "b"
+      ],
+      "done": [
+       "app",
+       "ep",
+       "a"
+      ],
+      "flow": {
+       "a>b": "go"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "Primary",
+       "b": "Standby"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a",
+       "right": "同步複寫"
+      }
+     }
+    },
+    {
+     "title": "執行個體 a 故障",
+     "body": "AZ a 的執行個體 a 掛了。應用程式透過 Endpoint 連到的還是 a，連線開始失敗。",
+     "state": {
+      "on": [
+       "a"
+      ],
+      "done": [
+       "app",
+       "ep"
+      ],
+      "status": {
+       "a": "bad"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "故障",
+       "b": "Standby"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a",
+       "right": "連線失敗"
+      }
+     }
+    },
+    {
+     "title": "容錯移轉：Standby 接手",
+     "body": "RDS 執行 Failover，由 AZ b 的執行個體 b 升為新的 Primary。資料是同步複寫來的，接手時已經跟 a 一致。",
+     "state": {
+      "on": [
+       "b"
+      ],
+      "off": [
+       "a"
+      ],
+      "status": {
+       "b": "ok"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "故障",
+       "b": "新 Primary"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a",
+       "right": "Failover"
+      }
+     }
+    },
+    {
+     "title": "DNS 改指向新的 Primary",
+     "body": "AWS 更新 DNS，Endpoint 改成解析到執行個體 b。Endpoint 的名稱沒變。",
+     "state": {
+      "on": [
+       "ep",
+       "b"
+      ],
+      "off": [
+       "a"
+      ],
+      "flow": {
+       "ep>b": "go"
+      },
+      "status": {
+       "b": "ok"
+      },
+      "data": {
+       "ep": "指向 b",
+       "a": "故障",
+       "b": "新 Primary"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 b"
+      }
+     }
+    },
+    {
+     "title": "應用程式重連同一個 Endpoint",
+     "body": "應用程式要能重新解析 DNS、重試連線，並處理中間短暫的中斷。連的還是同一個 Endpoint，設定一個字都不用改。",
+     "note": {
+      "label": "寫死 IP 會怎樣",
+      "text": "設定裡寫的是執行個體 a 的 IP，容錯移轉之後應用程式會一直連那台壞掉的機器，Standby 接手了也用不到。"
+     },
+     "state": {
+      "on": [
+       "app",
+       "ep"
+      ],
+      "done": [
+       "b"
+      ],
+      "off": [
+       "a"
+      ],
+      "flow": {
+       "app>ep": "go"
+      },
+      "status": {
+       "b": "ok"
+      },
+      "data": {
+       "ep": "指向 b",
+       "a": "故障",
+       "b": "新 Primary"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 b",
+       "right": "設定不用改"
+      }
+     }
+    },
+    {
+     "title": "換個情況：誤刪資料，Standby 也跟著刪",
+     "body": "回到 a 正常的時候。有人在 Primary 誤刪了一批資料，這個刪除一樣同步複寫到 Standby，兩邊一起少了那批資料。Multi-AZ 解決的是機器壞掉，不是改錯資料；要救回來靠自動備份的時間點復原或 Snapshot。",
+     "state": {
+      "on": [
+       "a",
+       "b"
+      ],
+      "flow": {
+       "a>b": "go"
+      },
+      "status": {
+       "a": "bad",
+       "b": "bad"
+      },
+      "data": {
+       "ep": "指向 a",
+       "a": "誤刪",
+       "b": "也刪了"
+      },
+      "tags": {
+       "left": "Endpoint → 執行個體 a",
+       "right": "Multi-AZ 不等於備份"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

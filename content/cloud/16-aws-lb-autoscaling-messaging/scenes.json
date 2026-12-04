@@ -1,0 +1,496 @@
+{
+ "scenes": [
+  {
+   "id": "health",
+   "title": "一台的程式當掉：ALB 先拿掉，Auto Scaling 換不換看設定",
+   "legend": "健康檢查用 ALB 預設值（約 30 秒一次、連 2 次失敗算不健康），時間是粗算；寬限期 120 秒照上面建群組的指令。",
+   "nodes": [
+    {
+     "id": "user",
+     "label": "使用者",
+     "row": 0,
+     "col": 0
+    },
+    {
+     "id": "alb",
+     "label": "ALB",
+     "row": 0,
+     "col": 1
+    },
+    {
+     "id": "asg",
+     "label": "Auto Scaling",
+     "row": 0,
+     "col": 3
+    },
+    {
+     "id": "e1",
+     "label": "EC2-1",
+     "row": 1,
+     "col": 0
+    },
+    {
+     "id": "e2",
+     "label": "EC2-2",
+     "row": 1,
+     "col": 1
+    },
+    {
+     "id": "e3",
+     "label": "新的 EC2",
+     "row": 1,
+     "col": 2
+    }
+   ],
+   "links": [
+    [
+     "user",
+     "alb"
+    ],
+    [
+     "alb",
+     "e1"
+    ],
+    [
+     "alb",
+     "e2"
+    ],
+    [
+     "alb",
+     "e3"
+    ],
+    [
+     "asg",
+     "e3"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "平常：請求進 ALB",
+     "body": "使用者只認 ALB 這一個入口。後面目標群組裡有兩台 EC2，都屬於同一個 Auto Scaling 群組。",
+     "state": {
+      "on": [
+       "user",
+       "alb"
+      ],
+      "off": [
+       "e3"
+      ],
+      "flow": {
+       "user>alb": "go"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "健康",
+       "asg": "2 台"
+      }
+     }
+    },
+    {
+     "title": "ALB 分給兩台，其中一份到 EC2-2",
+     "body": "兩台都健康，ALB 把請求分給它們。這裡看分到 EC2-2 的那一份。",
+     "state": {
+      "on": [
+       "e2"
+      ],
+      "done": [
+       "user",
+       "alb"
+      ],
+      "off": [
+       "e3"
+      ],
+      "flow": {
+       "alb>e2": "go"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "健康",
+       "asg": "2 台"
+      }
+     }
+    },
+    {
+     "title": "EC2-2 的程式當掉，機器還開著",
+     "body": "EC2-2 上的 Java 程式當掉，送過去的請求失敗。健康檢查第 1 次失敗，還沒到門檻，ALB 照樣派給它。",
+     "state": {
+      "on": [
+       "e2"
+      ],
+      "done": [
+       "user",
+       "alb"
+      ],
+      "off": [
+       "e3"
+      ],
+      "flow": {
+       "alb>e2": "mixed"
+      },
+      "drops": {
+       "alb>e2": "請求失敗"
+      },
+      "status": {
+       "e2": "bad"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "失敗 1 次",
+       "asg": "2 台"
+      }
+     }
+    },
+    {
+     "title": "連 2 次失敗（約 1 分鐘）：ALB 不再派給它",
+     "body": "第 2 次也失敗，達到不健康門檻，EC2-2 被移出服務。請求全部改送 EC2-1。",
+     "state": {
+      "on": [
+       "e1"
+      ],
+      "done": [
+       "user",
+       "alb"
+      ],
+      "off": [
+       "e3"
+      ],
+      "flow": {
+       "alb>e1": "go"
+      },
+      "status": {
+       "e2": "bad"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "不健康",
+       "asg": "2 台"
+      },
+      "tags": {
+       "right": "ALB 只派給 EC2-1"
+      }
+     }
+    },
+    {
+     "title": "Auto Scaling 預設不換它",
+     "body": "Auto Scaling 預設只看 EC2 狀態檢查，忽略 ELB 健康檢查的結果。EC2-2 的機器還開著，在它看來是健康的，不會換。群組就這樣少了一台在做事。",
+     "state": {
+      "on": [
+       "asg"
+      ],
+      "done": [
+       "e1"
+      ],
+      "off": [
+       "e3"
+      ],
+      "status": {
+       "e2": "bad"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "機器開著",
+       "asg": "看起來 OK"
+      },
+      "tags": {
+       "right": "預設忽略 ELB 健康檢查"
+      }
+     }
+    },
+    {
+     "title": "健康檢查類型加上 ELB：判不健康，終止",
+     "body": "群組的健康檢查類型改成 ELB 之後，Auto Scaling 在下一次定期檢查把 EC2-2 標成不健康，開始終止它。",
+     "note": {
+      "label": "先終止再開新的",
+      "text": "預設是先建立終止的動作、開始終止，終止進行中另一個動作開新機器；可以用執行個體維護政策改成先開新的。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/autoscaling/ec2/userguide/replace-unhealthy-instance.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "asg",
+       "e2"
+      ],
+      "done": [
+       "e1"
+      ],
+      "off": [
+       "e3"
+      ],
+      "status": {
+       "e2": "bad"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "終止中",
+       "asg": "換掉它"
+      }
+     }
+    },
+    {
+     "title": "開一台新的，先給寬限期",
+     "body": "Auto Scaling 照啟動範本開新的 EC2，註冊進目標群組。剛開機在載入程式，寬限期 120 秒內就算被判不健康也不會被終止。",
+     "note": {
+      "label": "寬限期",
+      "text": "新機器在寬限期內被發現不健康，不會被終止；設成 0 就是關掉。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/autoscaling/ec2/userguide/health-check-grace-period.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "e3"
+      ],
+      "done": [
+       "asg",
+       "e1"
+      ],
+      "off": [
+       "e2"
+      ],
+      "flow": {
+       "asg>e3": "go"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "已終止",
+       "asg": "補回 2 台",
+       "e3": "寬限期"
+      }
+     }
+    },
+    {
+     "title": "通過健康檢查，開始收請求",
+     "body": "新機器的程式起來了，通過最初的健康檢查，狀態變成健康，ALB 才開始派請求給它。群組又是兩台在做事。",
+     "note": {
+      "label": "新註冊的目標",
+      "text": "目標剛註冊時狀態是 initial，要通過最初的健康檢查才會收到負載平衡器的請求。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "e3"
+      ],
+      "done": [
+       "user",
+       "alb",
+       "e1",
+       "asg"
+      ],
+      "off": [
+       "e2"
+      ],
+      "flow": {
+       "alb>e3": "go"
+      },
+      "status": {
+       "e3": "ok"
+      },
+      "data": {
+       "e1": "健康",
+       "e2": "已終止",
+       "asg": "2 台",
+       "e3": "健康"
+      },
+      "tags": {
+       "right": "兩台都在服務"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "dlq",
+   "title": "處理一直失敗的訊息，收第幾次會被搬去死信佇列",
+   "legend": "照上面 LocalStack 的實跑：可見性逾時 2 秒、maxReceiveCount 2。消費者每次都處理失敗、不刪除。",
+   "nodes": [
+    {
+     "id": "prod",
+     "label": "生產者",
+     "row": 0
+    },
+    {
+     "id": "q",
+     "label": "payments",
+     "row": 0
+    },
+    {
+     "id": "cons",
+     "label": "消費者",
+     "row": 0
+    },
+    {
+     "id": "dlq",
+     "label": "payments-dlq",
+     "row": 1,
+     "col": 1
+    }
+   ],
+   "links": [
+    [
+     "prod",
+     "q"
+    ],
+    [
+     "q",
+     "cons"
+    ],
+    [
+     "q",
+     "dlq"
+    ]
+   ],
+   "steps": [
+    {
+     "title": "送進一則格式有問題的訊息",
+     "body": "生產者送出 <code>p-9 金額格式錯誤</code>，MessageId 是 <code>2b1b650b…</code>。這則不管處理幾次都會失敗。",
+     "state": {
+      "on": [
+       "prod",
+       "q"
+      ],
+      "flow": {
+       "prod>q": "go"
+      },
+      "data": {
+       "q": "1 則"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤"
+      }
+     }
+    },
+    {
+     "title": "第 1 次收：收到次數 1",
+     "body": "消費者收走這則，<code>ApproximateReceiveCount</code> 是 1。收走不是刪掉：訊息還在佇列裡，只是 2 秒內別人看不到。",
+     "state": {
+      "on": [
+       "cons"
+      ],
+      "done": [
+       "q"
+      ],
+      "flow": {
+       "q>cons": "go"
+      },
+      "data": {
+       "q": "藏起來",
+       "cons": "第 1 次"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "收到次數 1"
+      }
+     }
+    },
+    {
+     "title": "處理失敗，沒刪",
+     "body": "金額格式不對，消費者處理失敗，沒有呼叫 <code>DeleteMessage</code>。等了 3 秒，超過 2 秒的可見性逾時，訊息重新可見。",
+     "state": {
+      "on": [
+       "q"
+      ],
+      "status": {
+       "cons": "bad"
+      },
+      "data": {
+       "q": "重新可見",
+       "cons": "失敗、沒刪"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "收到次數 1"
+      }
+     }
+    },
+    {
+     "title": "第 2 次收：收到次數 2",
+     "body": "同一則又被收走，收到次數變 2，已經等於 <code>maxReceiveCount</code>。",
+     "state": {
+      "on": [
+       "cons"
+      ],
+      "done": [
+       "q"
+      ],
+      "flow": {
+       "q>cons": "go"
+      },
+      "data": {
+       "q": "藏起來",
+       "cons": "第 2 次"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "收到次數 2"
+      }
+     }
+    },
+    {
+     "title": "又失敗，又逾時",
+     "body": "一樣處理失敗、沒刪。3 秒後逾時，訊息要重新可見了。",
+     "state": {
+      "on": [
+       "q"
+      ],
+      "status": {
+       "cons": "bad"
+      },
+      "data": {
+       "q": "收過 2 次",
+       "cons": "失敗、沒刪"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "收到次數 2"
+      }
+     }
+    },
+    {
+     "title": "第 3 次收：來源佇列是空的",
+     "body": "第 3 次收回 <code>None</code>。收到次數已經到 maxReceiveCount 2 還沒被刪，訊息被搬到轉送政策指定的 <code>payments-dlq</code>，不再回到 payments 讓消費者一直失敗。",
+     "state": {
+      "on": [
+       "dlq"
+      ],
+      "done": [
+       "q"
+      ],
+      "flow": {
+       "q>dlq": "go"
+      },
+      "data": {
+       "q": "空的",
+       "cons": "收到 None",
+       "dlq": "1 則"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "搬去死信佇列"
+      }
+     }
+    },
+    {
+     "title": "去死信佇列看",
+     "body": "從 <code>payments-dlq</code> 收，拿到 <code>p-9 金額格式錯誤</code>。這裡的訊息留給人查原因，修好之後再送回來源佇列重跑。",
+     "note": {
+      "label": "保留期限要設長",
+      "text": "標準佇列的訊息到期時間從最初進來源佇列算起，搬進死信佇列不會重算，所以死信佇列的保留期限要比來源佇列長。死信佇列也要跟來源佇列在同一個帳號與區域。<a class=\"fixsrc\" href=\"https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html\" target=\"_blank\" rel=\"noopener\">出處</a>"
+     },
+     "state": {
+      "on": [
+       "dlq"
+      ],
+      "done": [
+       "q"
+      ],
+      "status": {
+       "dlq": "ok"
+      },
+      "data": {
+       "q": "空的",
+       "dlq": "p-9"
+      },
+      "tags": {
+       "left": "p-9 金額格式錯誤",
+       "right": "等人來查"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
