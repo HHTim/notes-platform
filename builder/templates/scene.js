@@ -175,8 +175,8 @@ if (typeof document !== 'undefined') (function () {
         var g = el('g', { class: cls, 'data-b': n.id });
         g.appendChild(el('rect', { x: P.x, y: P.y, width: P.w, height: P.h, rx: 10 }));
         var data = m.data[n.id];
-        g.appendChild(fitText({ x: P.x + P.w / 2, y: P.y + P.h / 2 + (data ? -2 : 5), 'text-anchor': 'middle' }, n.label, 13, P.w - 10));
-        if (data) g.appendChild(fitText({ class: 'sc-data', x: P.x + P.w / 2, y: P.y + P.h - 8, 'text-anchor': 'middle' }, data, 11, P.w - 8));
+        g.appendChild(fitText({ x: P.x + P.w / 2, y: P.y + P.h / 2 + (data ? -2 : 5), 'text-anchor': 'middle' }, n.label, 13, P.w - 18));
+        if (data) g.appendChild(fitText({ class: 'sc-data', x: P.x + P.w / 2, y: P.y + P.h - 8, 'text-anchor': 'middle' }, data, 11, P.w - 14));
         svg.appendChild(g);
         if (m.counts[n.id]) svg.appendChild(el('text', { class: 'sc-cnt' + (m.on.has(n.id) ? ' on' : ''), x: P.x + P.w / 2, y: P.y - 10, 'text-anchor': 'middle' }, m.counts[n.id]));
       });
