@@ -49,6 +49,21 @@ class TestBuild(unittest.TestCase):
             self.assertIn('data-goto="%s-quiz"' % L['slug'], html)
         self.assertIn('<article id="pg-wrong" hidden>', html)
 
+    def test_mix_only_in_english(self):
+        en = (self.out / 'english' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('href="#/mix" data-nav="mix"', en)
+        self.assertIn('<article id="pg-mix" hidden>', en)
+        self.assertIn('id="mixBody"', en)
+        m = re.search(r'var MIX=(\{.*?\});', en)
+        mix = json.loads(m.group(1))
+        self.assertEqual((mix['size'], mix['minutes']), (15, 8))
+        self.assertIn('grammar-passive', mix['slugs'])
+        self.assertNotIn('english-interview', mix['slugs'])
+        k8s = (self.out / 'k8s' / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('var MIX=null;', k8s)
+        self.assertNotIn('#/mix', k8s)
+        self.assertNotIn('pg-mix', k8s)
+
     def test_no_company_terms(self):
         for page in self.out.rglob('*.html'):
             text_lower = page.read_text(encoding='utf-8').lower()

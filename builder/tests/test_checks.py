@@ -416,3 +416,41 @@ class TestSceneChecks(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'col'): self.build(bad)
         bad = copy.deepcopy(SCENE_OK); bad['scenes'][0]['id'] = 'other'
         with self.assertRaisesRegex(SystemExit, 'flow'): self.build(bad)
+
+
+class TestMix(unittest.TestCase):
+    """混合練習設定（規格 2026-12-07-mixed-practice-design.md）：題數、分鐘是正整數，分組要存在，可抽的挖空題要夠。"""
+
+    def mod(self, mix, n_blank=3):
+        drill = DRILL_OK * n_blank + DRILL_OK.replace('______', '哪一個')   # 最後一題不是挖空題，不算
+        return {'id': 'demo', 'mix': mix, 'lessons': [
+            {'slug': 'a', 'group': '時態', 'html': drill},
+            {'slug': 'b', 'group': '面試', 'html': DRILL_OK * 9}]}
+
+    def test_good(self):
+        self.assertEqual(builder.mix_errors(self.mod({'size': 3, 'minutes': 2, 'groups': ['時態']})), [])
+
+    def test_no_mix_is_fine(self):
+        self.assertEqual(builder.mix_errors({'id': 'demo', 'lessons': []}), [])
+
+    def test_bad_numbers(self):
+        errs = builder.mix_errors(self.mod({'size': 0, 'minutes': '8', 'groups': ['時態']}))
+        self.assertTrue(any('size' in e for e in errs))
+        self.assertTrue(any('minutes' in e for e in errs))
+
+    def test_unknown_group(self):
+        errs = builder.mix_errors(self.mod({'size': 1, 'minutes': 1, 'groups': ['時態', '不存在']}))
+        self.assertTrue(any('不存在' in e for e in errs))
+
+    def test_not_enough_blank_questions(self):
+        errs = builder.mix_errors(self.mod({'size': 4, 'minutes': 1, 'groups': ['時態']}))
+        self.assertTrue(any('3' in e and '4' in e for e in errs))
+
+    def test_mix_slugs_follow_groups(self):
+        self.assertEqual(builder.mix_slugs(self.mod({'size': 1, 'minutes': 1, 'groups': ['時態']})), ['a'])
+
+    def test_build_stops(self):
+        content, out = fake_site([('01-one', 'one', LESSON_OK)], mod_extra={'mix': {'size': 0, 'minutes': 1, 'groups': []}})
+        with self.assertRaises(SystemExit) as cm:
+            builder.build(content_dir=content, out_dir=out)
+        self.assertIn('mix', str(cm.exception))

@@ -349,6 +349,52 @@ def wrong_html():
             '</article>\n')
 
 
+DQ_RE = re.compile(r'<p class="dq">(.*?)</p>', re.S)
+BLANK_RE = re.compile(r'_{3,}|-{3,}')   # 跟 course.js 的 NotesQuiz.isBlank 同一條規則
+
+
+def mix_slugs(mod):
+    """混合練習收題的課：module.json 的 mix.groups 列到的分組"""
+    groups = set((mod.get('mix') or {}).get('groups') or [])
+    return [L['slug'] for L in mod['lessons'] if L.get('group') in groups]
+
+
+def mix_errors(mod):
+    """混合練習設定（規格 2026-12-07-mixed-practice-design.md）：size、minutes 是正整數，
+    groups 每個分組都要存在，收題的課裡可抽的挖空題至少 size 題。沒有 mix 就不檢查。"""
+    mix = mod.get('mix')
+    if mix is None:
+        return []
+    errs = []
+    for k in ('size', 'minutes'):
+        v = mix.get(k)
+        if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+            errs.append('mix.%s 要是正整數，現在是 %r' % (k, v))
+    groups = mix.get('groups')
+    if not isinstance(groups, list) or not groups:
+        errs.append('mix.groups 要列出至少一個分組')
+        groups = []
+    have = {L.get('group') for L in mod['lessons']}
+    for g in groups:
+        if g not in have:
+            errs.append('mix.groups 的分組「%s」不存在' % g)
+    slugs = set(mix_slugs(mod))
+    n = sum(1 for L in mod['lessons'] if L['slug'] in slugs
+            for q in DQ_RE.findall(L['html']) if BLANK_RE.search(q))
+    if isinstance(mix.get('size'), int) and n < mix['size']:
+        errs.append('可抽的挖空題只有 %d 題，比 mix.size 的 %d 題少' % (n, mix['size']))
+    return errs
+
+
+def mix_html():
+    """混合練習的頁殼；開始畫面與題目由 course.js 畫"""
+    return ('<article id="pg-mix" hidden>\n'
+            '<p class="crumb"><a href="#/">課綱總覽</a> › 混合練習</p>\n'
+            '<h1 class="lt">混合練習</h1>\n'
+            '<div id="mixBody"></div>\n'
+            '</article>\n')
+
+
 def check_slugs(mods):
     """slug 全站唯一、只含小寫英數與連字號。撞名會讓頁面裡的 QUIZ 字典後者蓋前者；
     不合法的 slug 路由不認，那一課永遠開不到。不合就中止建置並說是哪幾課。"""
@@ -400,6 +446,9 @@ def load_site(content_dir):
             if L['has_drill']:
                 L['html'] = L['html'].replace('<div class="drill"', '<div class="drill" id="%s-drill"' % L['slug'], 1)
             L['assets'] = ldir / 'assets'
+        errs = mix_errors(mod)
+        if errs:
+            raise SystemExit('建置中止：%s 的 mix 設定有問題\n  ' % entry['id'] + '\n  '.join(errs))
         mods.append(mod)
     check_slugs(mods)
     fb = content_dir / 'firebase.json'
@@ -413,6 +462,8 @@ def sidebar_html(mod):
     out = ['  <a href="#/" data-nav="ov" class="ov">%s<span>課綱總覽</span></a>\n' % icon_html('book'),
            '  <a href="#/wrong" data-nav="wrong" class="wrong">%s<span>錯題區</span>'
            '<span class="cnt" data-wrongcnt hidden></span></a>\n' % icon_html('flag')]
+    if mod.get('mix'):
+        out.append('  <a href="#/mix" data-nav="mix" class="mix">%s<span>混合練習</span></a>\n' % icon_html('mix'))
     group = None
     for i, L in enumerate(mod['lessons']):
         if L.get('group') and L['group'] != group:
@@ -513,13 +564,15 @@ def render_module_page(mod, mods, tpl, firebase=None, askai=None):
     slugs = [L['slug'] for L in mod['lessons']]
     titles = {L['slug']: L['title'] for L in mod['lessons']}
     scenes = {L['slug']: L['scenes'] for L in mod['lessons'] if L.get('scenes')}
-    data = ('var MODULE=%s;\nvar QUIZ=%s;\nvar SLUGS=%s;\nvar TITLES=%s;\nvar SCENES=%s;'
+    mix = mod.get('mix')
+    mix = dict(size=mix['size'], minutes=mix['minutes'], slugs=mix_slugs(mod)) if mix else None
+    data = ('var MODULE=%s;\nvar QUIZ=%s;\nvar SLUGS=%s;\nvar TITLES=%s;\nvar SCENES=%s;\nvar MIX=%s;'
             % (json.dumps(mod['id']), json.dumps(quiz, ensure_ascii=False),
                json.dumps(slugs, ensure_ascii=False), json.dumps(titles, ensure_ascii=False),
-               json.dumps(scenes, ensure_ascii=False)))
+               json.dumps(scenes, ensure_ascii=False), json.dumps(mix, ensure_ascii=False)))
     data = data.replace('</', '<\\/')   # 防護：測驗文字若含 </ 之類的字，不會提前把嵌入的 <script> 截斷
     sync = sync_html(firebase, '../') + askai_html(mod, firebase, askai)
-    arts = [overview_html(mod), wrong_html()] + [article_html(mod, i, L) for i, L in enumerate(mod['lessons'])]
+    arts = [overview_html(mod), wrong_html()] + ([mix_html()] if mod.get('mix') else []) + [article_html(mod, i, L) for i, L in enumerate(mod['lessons'])]
     page = tpl['module.html']
     for key, val in (('__TITLE__', mod['title']), ('__MODSEL__', modsel_html(mods, mod['id'])),
                      ('__SIDEBAR__', sidebar_html(mod)), ('__ARTICLES__', ''.join(arts)),
