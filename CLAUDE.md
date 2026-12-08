@@ -26,6 +26,8 @@ Tim（HHTim）的**個人筆記平台**：一個靜態網站，多個學習模�
 - **2026-10-14 選字問 AI**：日文、英文模組選字可問 Gemini 免費版，走 Firebase AI Logic＋App Check（Fraud Defense，舊稱 reCAPTCHA Enterprise），不架後端。規格 `docs/superpowers/specs/2026-10-14-ask-ai-design.md`、計畫 `docs/superpowers/plans/2026-10-14-ask-ai.md`、Tim 的設定手冊 `docs/ask-ai-setup.md`。2026-10-29 到 2026-12-02 之間這個功能只在 `ask-ai` 分支、由 repo 變數 `DEPLOY_BRANCH` 決定上線分支；2026-12-02 已把 `ask-ai` 併回 `main` 並刪除，只剩 `main` 一條分支，推上去就上線。
 - **2026-12-02 紙感配色與課文逐步場景**：整站配色換成米色紙感（珊瑚強調色、深紅錯誤色，只改 `style.css` 變數）。課文裡可以嵌「每一步記一個狀態、圖照狀態重畫」的互動場景：每課一個 `scenes.json`、課文用 `<div class="scene" data-scene="ID"></div>` 標位置，`build.py` 的 `scene_errors` 檢查後嵌進模組頁，`builder/templates/scene.js` 畫圖。先在面試集系統設計三課（秒殺與限流、快取一致性與熱點、銀行轉帳系統）各放兩塊當樣板。規格 `docs/superpowers/specs/2026-12-02-step-scenes-design.md`，計畫 `docs/superpowers/plans/2026-12-02-paper-palette.md`、`…-step-scenes.md`。
 
+- **2026-12-08 英文混合練習**：英文模組側邊欄多「混合練習」（`#/mix`），從文法五組 18 課的挖空型課中練習（980 題）隨機抽 15 題、限時 8 分鐘，答錯進錯題區（鍵 `slug|d第幾個課中練習|指紋`）。設定在 `content/english/module.json` 的 `mix`；題目是網頁打開時從課文讀的，**課中練習新題要加在該課最後面**，插在中間會讓後面題目的錯題紀錄對不上。規格 `docs/superpowers/specs/2026-12-07-mixed-practice-design.md`，計畫 `docs/superpowers/plans/2026-12-08-mixed-practice.md`。
+
 ## 工程慣例
 
 - **沒有框架**：網站是 `builder/build.py`（Python 3）產出的靜態 HTML，維護點只有 `builder/` 與 `content/`。
