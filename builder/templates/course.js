@@ -99,7 +99,12 @@ function saveDone(d){
 function icon(name,cls){return '<svg class="'+(cls||'ic')+'" aria-hidden="true"><use href="#ic-'+name+'"/></svg>';}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function lessonLabel(slug){return '第 '+(SLUGS.indexOf(slug)+1)+' 課';}
-function wrongActive(d){return NotesQuiz.active(d._wrong||{},QUIZ,SLUGS);}
+var HAS_MIX=typeof MIX!=='undefined'&&!!MIX&&!!document.getElementById('pg-mix');
+var DRILLS={};   // 混合練習的題庫 {slug: [{slug, qi:'d3', q:{q,opts,exp}}]}；錯題區也要用，所以每次打開模組都讀
+function wrongActive(d){return NotesQuiz.active(d._wrong||{},QUIZ,SLUGS,DRILLS);}
+function mmss(sec){sec=Math.max(0,Math.round(sec));return Math.floor(sec/60)+':'+('0'+sec%60).slice(-2);}
+var mixTick=null;   // 混合練習倒數用的計時器；換頁或重抽時要停掉
+function stopMixTick(){if(mixTick){clearInterval(mixTick);mixTick=null;}}
 
 /* 側欄與總覽的成績、錯題數；錯題區清單頁開著時一併重畫 */
 function refreshTicks(){
@@ -140,9 +145,23 @@ function renderQuiz(host,items,mode,slug){
   var locked=items.map(function(){return false;});   // 已答對、重做時不能動
   var graded=false;
   var head=document.createElement('div');head.className='qhead';
-  head.innerHTML='<span class="qtitle">'+(mode==='lesson'?'隨堂測驗':'練習中')+'</span>'
-    +'<span class="qnote">共 '+items.length+' 題，全部選好後按「對答案」'+(mode==='lesson'?'；全對這課才算完成':'')+'。</span>';
+  head.innerHTML='<span class="qtitle">'+(mode==='lesson'?'隨堂測驗':mode==='mix'?'混合練習':'練習中')+'</span>'
+    +'<span class="qnote">共 '+items.length+' 題，全部選好後按「對答案」'+(mode==='lesson'?'；全對這課才算完成':'')
+    +(mode==='mix'?'；限時 '+MIX.minutes+' 分鐘，時間到不會自動交卷':'')+'。</span>';
   host.appendChild(head);
+  /* 混合練習的倒數：剩下的時間；超過就變紅色「已超過」，不強制交卷（規格「一輪怎麼進行」第 4 點） */
+  var t0=Date.now(),timer=null;
+  function elapsed(){return (Date.now()-t0)/1000;}
+  function tick(){
+    var left=MIX.minutes*60-elapsed();
+    timer.classList.toggle('over',left<0);
+    timer.innerHTML='<span>'+(left>=0?'剩 '+mmss(left):'已超過 '+mmss(-left))+'</span>';
+  }
+  if(mode==='mix'){
+    stopMixTick();
+    timer=document.createElement('div');timer.className='mixtimer';timer.setAttribute('role','timer');
+    host.appendChild(timer);tick();mixTick=setInterval(tick,1000);
+  }
   var score=document.createElement('div');score.className='score';score.hidden=true;host.appendChild(score);
   var act=document.createElement('div');act.className='qact';act.hidden=true;host.appendChild(act);
   var body=document.createElement('div');host.appendChild(body);
@@ -206,7 +225,8 @@ function renderQuiz(host,items,mode,slug){
       if(fresh){markCard(i);results.push({slug:it.slug,qi:it.qi,q:it.q.q,right:right});}
       if(right){rightCount++;locked[i]=true;}else wrongIdx.push(i);
     });
-    var d=loadDone(),best=null;
+    var d=loadDone(),best=null,used=elapsed();
+    if(mode==='mix'){stopMixTick();timer.remove();}
     if(mode==='lesson'){
       var rec=d[slug]||{best:0,total:items.length,done:false};
       rec.total=items.length;
@@ -214,15 +234,26 @@ function renderQuiz(host,items,mode,slug){
       if(!wrongIdx.length)rec.done=true;
       d[slug]=rec;best=rec.best;
       d._wrong=NotesQuiz.afterQuiz(d._wrong||{},results,now());
+    }else if(mode==='mix'){
+      d._wrong=NotesQuiz.afterQuiz(d._wrong||{},results,now());   // 規則同課末測驗：答錯進錯題區、答對不動
     }else{
       d._wrong=NotesQuiz.afterPractice(d._wrong||{},results,now());
     }
     saveDone(d);refreshTicks();
 
-    var note=best!==null?'最佳 '+best+'/'+items.length:(wrongIdx.length?'錯的題目留在錯題區':'這批全對');
+    var note=mode==='mix'?'用時 '+mmss(used)+'（限時 '+MIX.minutes+' 分鐘）'
+      :best!==null?'最佳 '+best+'/'+items.length:(wrongIdx.length?'錯的題目留在錯題區':'這批全對');
     score.hidden=false;
     score.innerHTML='<div class="big">'+rightCount+'<small> / '+items.length+'</small></div>'
       +'<div class="t"><span class="mono">'+note+'</span><div class="tr"><i style="width:'+Math.round(rightCount*100/items.length)+'%"></i></div></div>';
+    if(mode==='mix'&&wrongIdx.length){   // 錯在哪些主題：依課序列出，連回那一課
+      var per={};wrongIdx.forEach(function(i){per[items[i].slug]=(per[items[i].slug]||0)+1;});
+      var tp=document.createElement('div');tp.className='mixtopics';
+      tp.innerHTML='<p class="mtl">錯在哪些主題（答錯的已放進錯題區）</p>'+SLUGS.filter(function(s){return per[s];}).map(function(s){
+        return '<a class="mtopic" href="#/lesson/'+s+'"><span>'+lessonLabel(s)+' '+esc(TITLES[s]||s)+'</span><span class="mono">'+per[s]+' 題</span></a>';
+      }).join('');
+      score.parentNode.insertBefore(tp,act);
+    }
     act.innerHTML='';act.hidden=false;act2.hidden=true;
     if(wrongIdx.length&&mode==='lesson'){   // 規格 5.3：錯題練習對完只有「回錯題區」，不給重做（重做會讓連對變得太容易）
       var b1=document.createElement('button');b1.type='button';b1.className='qbtn';b1.textContent='只重做錯的 '+wrongIdx.length+' 題';
@@ -239,9 +270,9 @@ function renderQuiz(host,items,mode,slug){
       act.appendChild(b1);
     }
     var b2=document.createElement('button');b2.type='button';b2.className='qbtn sec';
-    b2.textContent=mode==='lesson'?'全部重做':'回錯題區';
+    b2.textContent=mode==='lesson'?'全部重做':mode==='mix'?'再來一輪':'回錯題區';
     b2.addEventListener('click',function(){
-      if(mode==='lesson')renderQuiz(host,items,mode,slug);else renderWrongList();
+      if(mode==='lesson')renderQuiz(host,items,mode,slug);else if(mode==='mix')startMix();else renderWrongList();
     });
     act.appendChild(b2);
     host.scrollIntoView({block:'start'});
@@ -261,7 +292,7 @@ function renderWrongList(){
   if(!body)return;
   var act=wrongActive(loadDone());
   if(!act.length){body.innerHTML='<p class="sub">目前沒有錯題。</p>';return;}
-  var html='<p class="sub">課末測驗答錯的題目會收在這裡。連續答對兩次自動移除，也可以手動移除。</p>'
+  var html='<p class="sub">'+(HAS_MIX?'課末測驗和混合練習':'課末測驗')+'答錯的題目會收在這裡。連續答對兩次自動移除，也可以手動移除。</p>'
     +'<div class="legend"><span>'+icon('empty')+' 還沒對過</span><span>'+icon('half')+' 對過一次</span></div>'
     +'<div class="qact"><button type="button" class="qbtn" id="wrongStart">開始練習（'+act.length+' 題）</button></div>';
   var cur=null;
@@ -286,6 +317,39 @@ function renderPractice(act){
   body.innerHTML='<div class="quiz" id="wrongQuiz"></div>';
   renderQuiz(document.getElementById('wrongQuiz'),
     act.map(function(x){return {slug:x.slug,qi:x.qi,q:x.q,title:lessonLabel(x.slug)};}),'practice',null);
+}
+
+/* 混合練習（規格 2026-12-07-mixed-practice-design.md）：題目直接從課文裡的課中練習讀，
+   要趕在 initDrills 改動選項的 HTML 之前。題號 d+該課第幾個課中練習（從 0 算），只收挖空題，正解放 opts[0] */
+function readDrills(){
+  if(!HAS_MIX)return;
+  MIX.slugs.forEach(function(slug){
+    var list=[];
+    document.querySelectorAll('#pg-'+slug+' .drill').forEach(function(d,i){
+      var dq=d.querySelector('.dq');
+      if(!dq||!NotesQuiz.isBlank(dq.innerHTML))return;
+      var ok=null,others=[];
+      d.querySelectorAll('.dopts li').forEach(function(li){if(li.hasAttribute('data-ok'))ok=li.innerHTML;else others.push(li.innerHTML);});
+      if(ok===null)return;
+      var exp=d.querySelector('.dexp');
+      list.push({slug:slug,qi:'d'+i,q:{q:dq.innerHTML,opts:[ok].concat(others),exp:exp?exp.innerHTML:''}});
+    });
+    DRILLS[slug]=list;
+  });
+}
+readDrills();
+function mixPoolSize(){return MIX.slugs.reduce(function(n,s){return n+(DRILLS[s]||[]).length;},0);}
+function renderMixStart(){
+  var body=document.getElementById('mixBody');
+  body.innerHTML='<p class="sub">從 '+MIX.slugs.length+' 課文法的 '+mixPoolSize()+' 題填空題裡隨機抽 '+MIX.size+' 題，'
+    +'每題來自不同課、不顯示出自哪一課，要自己先看出這題在考什麼，跟多益閱讀的句子填空題一樣。答錯的題目會放進錯題區。</p>'
+    +'<div class="qact"><button type="button" class="qbtn" id="mixStart">開始（'+MIX.size+' 題，'+MIX.minutes+' 分鐘）</button></div>';
+  document.getElementById('mixStart').addEventListener('click',startMix);
+}
+function startMix(){
+  var body=document.getElementById('mixBody');
+  body.innerHTML='<div class="quiz" id="mixQuiz"></div>';
+  renderQuiz(document.getElementById('mixQuiz'),NotesQuiz.pickMix(DRILLS,MIX.slugs,MIX.size,Math.random),'mix',null);
 }
 
 /* 課中練習：點一個選項就公布對錯與解析，不計分、不記錄 */
@@ -345,7 +409,7 @@ function watchSections(slug){
   heads.forEach(function(h){spy.observe(h);});
 }
 
-/* 路由：#/ 總覽、#/wrong 錯題區、#/lesson/<slug> 某課 */
+/* 路由：#/ 總覽、#/wrong 錯題區、#/mix 混合練習（有設定的模組才有）、#/lesson/<slug> 某課 */
 document.getElementById('burger').addEventListener('click',function(){
   sidebar.classList.toggle('open');scrim.classList.toggle('show');
 });
@@ -361,9 +425,10 @@ function route(){
   var h=location.hash||'#/';
   var m=h.match(/^#\/lesson\/([a-z0-9-]+)$/);
   var slug=m&&SLUGS.indexOf(m[1])>=0?m[1]:null;
-  var nav=slug||(h==='#/wrong'?'wrong':'ov');
+  var nav=slug||(h==='#/wrong'?'wrong':(h==='#/mix'&&HAS_MIX?'mix':'ov'));
+  stopMixTick();
   document.querySelectorAll('main > article').forEach(function(a){a.hidden=true;});
-  var pg=document.getElementById(slug?'pg-'+slug:(nav==='wrong'?'pg-wrong':'pg-ov'));
+  var pg=document.getElementById(slug?'pg-'+slug:'pg-'+nav);
   if(!pg){pg=document.getElementById('pg-ov');slug=null;nav='ov';}
   pg.hidden=false;
   document.querySelectorAll('.sidebar a[data-nav]').forEach(function(a){
@@ -375,6 +440,7 @@ function route(){
     watchSections(slug);
     var d=loadDone();d._last={slug:slug,at:now()};saveDone(d);   // 首頁「繼續上次」用
   }
+  if(nav==='mix')renderMixStart();
   if(nav==='wrong')document.getElementById('wrongBody').innerHTML='';   // 清掉上次的練習畫面，底下 refreshTicks 會重畫清單
   refreshTicks();
   window.scrollTo(0,0);
