@@ -60,4 +60,37 @@ assert.deepStrictEqual(act[0], {key:k1, slug:'l1', qi:1, q:quiz.l1[1], streak:1}
 assert.deepStrictEqual(Q.active({}, quiz, ['l1', 'l2']), []);
 assert.deepStrictEqual(Q.active(undefined, quiz, ['l1']), []);
 
+// 混合練習：挖空記號（連續三個以上底線或連字號）才算填空題
+assert.strictEqual(Q.isBlank('I ___ it yesterday.'), true);
+assert.strictEqual(Q.isBlank('It is --- ok.'), true);
+assert.strictEqual(Q.isBlank('snake__case'), false);
+assert.strictEqual(Q.isBlank('時間軸上畫成哪種記號？'), false);
+
+// pickMix：每課輪流抽、不重複；題庫不夠就全給
+function seq(vals) { var i = 0; return function () { var v = vals[i % vals.length]; i++; return v; }; }
+function mk(slug, n) { var a = []; for (var i = 0; i < n; i++) a.push({slug: slug, qi: 'd' + i}); return a; }
+var pool = {a: mk('a', 5), b: mk('b', 5), c: mk('c', 5)};
+var got = Q.pickMix(pool, ['a', 'b', 'c'], 4, seq([0.1, 0.7, 0.3, 0.9, 0.5]));
+assert.strictEqual(got.length, 4);
+var ids = got.map(function (x) { return x.slug + x.qi; });
+assert.strictEqual(new Set(ids).size, 4);
+assert.strictEqual(new Set(got.map(function (x) { return x.slug; })).size, 3);
+var small = Q.pickMix({a: mk('a', 2), b: mk('b', 1)}, ['a', 'b'], 15, Math.random);
+assert.strictEqual(small.length, 3);
+assert.deepStrictEqual(Q.pickMix({}, ['a'], 5, Math.random), []);
+assert.strictEqual(Q.pickMix(pool, ['a', 'b', 'c'], 15, Math.random).length, 15);
+
+// active 收混合練習題庫：同一課先列測驗題、再列課中練習；鍵帶 d；指紋不符不列；不給題庫時跟原本一樣
+var drills = {l1: [{qi: 'd1', q: {q: 'dq1'}}, {qi: 'd4', q: {q: 'dq4'}}]};
+var kd = Q.wrongKey('l1', 'd1', 'dq1');
+assert.strictEqual(kd, 'l1|d1|' + Q.fingerprint('dq1'));
+bank = {};
+bank[kd] = {streak:0,removed:0,at:1};
+bank[k1] = {streak:0,removed:0,at:1};
+bank['l1|d4|zzzzzz'] = {streak:0,removed:0,at:1};
+act = Q.active(bank, quiz, ['l1', 'l2'], drills);
+assert.deepStrictEqual(act.map(function (x) { return x.key; }), [k1, kd]);
+assert.deepStrictEqual(act[1], {key:kd, slug:'l1', qi:'d1', q:drills.l1[0].q, streak:0});
+assert.deepStrictEqual(Q.active(bank, quiz, ['l1', 'l2']).map(function (x) { return x.key; }), [k1]);
+
 console.log('錯題區純邏輯測試全部通過');

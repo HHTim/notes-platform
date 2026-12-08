@@ -73,3 +73,12 @@ assert.strictEqual(doc.java, undefined);                                 // 沒�
 assert.deepStrictEqual(NotesSync.mergeDoc({k8s:{a:{best:1,total:5,done:false}}}, {}).k8s, {a:{best:1,total:5,done:false}});
 
 console.log('merge 規則測試全部通過');
+
+// 混合練習的錯題鍵（題號帶 d）跟一般錯題一樣照鍵合併
+(function () {
+  var a = {_wrong: {'s|d3|abcdef': {streak: 1, removed: 0, at: 10}}};
+  var b = {_wrong: {'s|d3|abcdef': {streak: 0, removed: 0, at: 20}, 's|0|zzzzzz': {streak: 0, removed: 0, at: 5}}};
+  var m = NotesSync.merge(a, b);
+  assert.deepStrictEqual(m._wrong['s|d3|abcdef'], {streak: 0, removed: 0, at: 20});
+  assert.ok(m._wrong['s|0|zzzzzz']);
+})();

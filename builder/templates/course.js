@@ -51,17 +51,37 @@ var NotesQuiz = {
     out[key] = { streak: cur.streak, removed: now, at: now };
     return out;
   },
-  /* 目前還在錯題區的題目，依課序、題序排 */
-  active: function (wrong, quiz, slugs) {
+  /* 目前還在錯題區的題目，依課序排；同一課先列課末測驗、再列混合練習答錯的課中練習。
+     drills（可省略）＝{slug: [{qi: 'd3', q: {q, opts, exp}}]}，題號帶 d 才不會跟測驗題號撞在一起 */
+  active: function (wrong, quiz, slugs, drills) {
     var out = [];
     if (!wrong) return out;
+    function take(slug, qi, q) {
+      var k = NotesQuiz.wrongKey(slug, qi, q.q);
+      var r = wrong[k];
+      if (r && !r.removed && (r.streak || 0) < 2) out.push({ key: k, slug: slug, qi: qi, q: q, streak: r.streak || 0 });
+    }
     slugs.forEach(function (slug) {
-      (quiz[slug] || []).forEach(function (q, qi) {
-        var k = NotesQuiz.wrongKey(slug, qi, q.q);
-        var r = wrong[k];
-        if (r && !r.removed && (r.streak || 0) < 2) out.push({ key: k, slug: slug, qi: qi, q: q, streak: r.streak || 0 });
-      });
+      (quiz[slug] || []).forEach(function (q, qi) { take(slug, qi, q); });
+      ((drills && drills[slug]) || []).forEach(function (d) { take(slug, d.qi, d.q); });
     });
+    return out;
+  },
+  /* 混合練習只收考試那種挖空題：題目裡有連續三個以上底線或連字號 */
+  isBlank: function (text) { return /_{3,}|-{3,}/.test(text || ''); },
+  /* 混合練習抽題：課的順序與每課題目各自洗牌，每課輪流抽一題，抽滿 size 或抽完為止。
+     pool＝{slug: [題目]}；rand 傳進來是為了測試能固定結果 */
+  pickMix: function (pool, slugs, size, rand) {
+    function shuf(a) {
+      a = a.slice();
+      for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+      return a;
+    }
+    var lanes = shuf(slugs).map(function (s) { return shuf(pool[s] || []); }).filter(function (l) { return l.length; });
+    var out = [];
+    while (out.length < size && lanes.length) {
+      lanes = lanes.filter(function (l) { if (out.length < size && l.length) out.push(l.shift()); return l.length; });
+    }
     return out;
   }
 };
