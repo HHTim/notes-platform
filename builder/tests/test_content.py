@@ -53,6 +53,8 @@ class TestContent(unittest.TestCase):
                 qs = json.loads(qf.read_text(encoding='utf-8'))['questions']
                 for q in qs:
                     for s in [q['q'], q['exp']] + q['opts']:
+                        # 閱讀題的題目要放一小段文章，換行只放行 <br>
+                        s = re.sub(r'<br>', '', s)
                         if mod.get('lang') == 'ja':
                             # 日文模組的題目要標日文與讀音：只放行這幾個標籤，其他角括號照樣擋
                             s = JA_QUIZ_TAGS.sub('', s)

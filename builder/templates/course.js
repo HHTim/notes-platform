@@ -341,7 +341,7 @@ readDrills();
 function mixPoolSize(){return MIX.slugs.reduce(function(n,s){return n+(DRILLS[s]||[]).length;},0);}
 function renderMixStart(){
   var body=document.getElementById('mixBody');
-  body.innerHTML='<p class="sub">從 '+MIX.slugs.length+' 課文法的 '+mixPoolSize()+' 題填空題裡隨機抽 '+MIX.size+' 題，'
+  body.innerHTML='<p class="sub">從 '+MIX.slugs.length+' 課文法與單字的 '+mixPoolSize()+' 題填空題裡隨機抽 '+MIX.size+' 題，'
     +'每題來自不同課、不顯示出自哪一課，要自己先看出這題在考什麼，跟多益閱讀的句子填空題一樣。答錯的題目會放進錯題區。</p>'
     +'<div class="qact"><button type="button" class="qbtn" id="mixStart">開始（'+MIX.size+' 題，'+MIX.minutes+' 分鐘）</button></div>';
   document.getElementById('mixStart').addEventListener('click',startMix);
