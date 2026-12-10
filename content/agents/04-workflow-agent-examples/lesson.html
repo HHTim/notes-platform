@@ -1,0 +1,167 @@
+<!-- 來源：bohr109/cs329z-learning-notes（commit c9d6eb7）lectures/01c-workflow-and-agent-examples.md · 收錄日期：2026-12-10 -->
+<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>用「誰決定步驟」分清工作流程與代理人</li><li>說出 SWE-agent 的介面設計與拿掉後的影響</li><li>講出 Agentless 的三個固定階段與選修補的方法</li><li>說明 AlphaCode 2 怎麼從一百萬份程式選出 10 份</li></ul></div>
+
+<section>
+    <p class="era">同一個問題，兩種答案</p>
+    <h3 class="head">誰決定步驟：程式，還是模型</h3>
+    <p>工作流程（workflow）和代理人（agent）都是複合式 AI 系統（compound AI system）：一個語言模型加上其他零件。兩者差在步驟由誰決定。</p>
+    <ul class="plainlist">
+    <li><b>工作流程</b>：步驟由程式寫死。例子是 Agentless 和 AlphaCode 2。</li>
+    <li><b>代理人</b>：步驟由語言模型決定。例子是 SWE-agent。</li>
+    </ul>
+    <p>這是設計複合式 AI 系統時的一個基本選擇：整體的控制邏輯，要用傳統程式來寫（例如一段呼叫語言模型的 Python 程式），還是交給 AI 模型來帶（例如會呼叫外部工具的代理人）。<a class="fixsrc" href="https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/" target="_blank" rel="noopener">出處</a></p>
+    <p>SWE-agent 和 Agentless 考的是同一份評測基準（benchmark，一組固定的題目加評分方式）SWE-bench。每一題是一則真實的 GitHub 問題回報（issue），加上對應的 Python 專案，任務是修改專案的程式碼把問題解掉。SWE-bench Lite 是從裡面挑出的 300 題。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+</section>
+
+<section>
+    <p class="era">模型決定步驟</p>
+    <h3 class="head">SWE-agent：替模型設計一套操作電腦的介面</h3>
+    <p>SWE-agent 每一步讓模型產生一段想法和一個指令，再把指令執行的結果交回給模型，由它決定下一步。這就是 ReAct 的做法。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>核心想法：</strong>工程師有 VS Code 這類整合開發環境，做事才快。語言模型代理人是一種新的使用者，也需要一套替它設計的介面。這套介面叫代理人與電腦之間的介面（agent-computer interface，縮寫 ACI），包含代理人能用的指令，以及電腦回覆的格式。研究的做法是模型固定不動，只調整介面。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>為什麼不直接給 Linux 終端機：</strong>模型在一般的終端機裡很難穩定地操作。例如終端機沒有簡單的指令可以只改檔案的一小段，改錯了也不會給任何回饋。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>四條設計原則：</strong><a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>動作要簡單好懂</b>：選項少、說明短的指令，模型比較會用。</li>
+    <li><b>動作要精簡有效率</b>：重要的操作（找檔案、編輯）盡量用最少的動作完成。</li>
+    <li><b>環境的回饋要有內容但簡短</b>：讓模型知道現在的狀態和剛才動作的效果，不帶多餘的細節。</li>
+    <li><b>加防護</b>：例如自動檢查語法，減少錯誤一路傳下去，也幫代理人更快從錯誤恢復。</li>
+    </ul>
+    <p><strong>介面長什麼樣：</strong><a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>功能</th><th>設計</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><th>搜尋</th><td>專用的搜尋指令，回傳結果的摘要。超過 50 筆就不顯示，請模型把查詢條件寫得更具體。</td><td><code>grep</code> 或 <code>find</code> 有時會回一大堆無關的內容。</td></tr>
+        <tr><th>看檔案</th><td>一次最多顯示 100 行，附行號。</td><td>顯示太少（30 行）或太多（整個檔案），成績都比較低。</td></tr>
+        <tr><th>編輯</th><td>一個 <code>edit</code> 指令換掉指定範圍的幾行，換完自動顯示更新後的檔案。會造成語法錯誤的修改直接丟棄，請模型重試。</td><td>一連串的錯誤常常從一次改壞的編輯開始。</td></tr>
+        <tr><th>歷史紀錄</th><td>最近 5 次以前的執行結果，每一則都收成一行。</td><td>去掉不需要的內容，可以多跑幾步，也避免模型看到過時的檔案內容。</td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>成績：</strong>用 GPT-4 Turbo，每題預算上限 4 美元。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>SWE-bench 全部 2,294 題</b>：解掉 12.47%。</li>
+    <li><b>SWE-bench Lite 300 題</b>：解掉 18.00%。</li>
+    <li><b>同一個模型只給 Linux 終端機</b>：SWE-bench Lite 解掉 11.00%。</li>
+    </ul>
+    <p><strong>一次拿掉一個功能</strong>（這種實驗叫消融實驗，ablation study：每次只拿掉或改動一處，看成績差多少），在 SWE-bench Lite 上的結果：<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>改動</th><th>解掉的比例</th></tr></thead>
+      <tbody>
+        <tr><th>完整介面</th><td>18.0%</td></tr>
+        <tr><th><code>edit</code> 指令不檢查語法</th><td>15.0%</td></tr>
+        <tr><th>沒有 <code>edit</code> 指令</th><td>10.3%</td></tr>
+        <tr><th>看檔案一次只顯示 30 行</th><td>14.3%</td></tr>
+        <tr><th>看檔案一次顯示整個檔案</th><td>12.7%</td></tr>
+        <tr><th>沒有搜尋指令</th><td>15.7%</td></tr>
+        <tr><th>搜尋結果一次只給一筆</th><td>12.0%</td></tr>
+        <tr><th>歷史紀錄完整保留、不收合</th><td>15.0%</td></tr>
+      </tbody>
+    </table></div>
+    <p>「搜尋結果一次只給一筆」比「完全沒有搜尋指令」還差。原因是結果很多的時候，模型會一筆一筆全部看完，把預算或上下文用光。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>成功和失敗各長什麼樣：</strong><a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>編輯常失敗</b>：在全部 2,294 題裡，51.7% 的執行過程至少有一次編輯失敗。</li>
+    <li><b>失敗越多越難救</b>：任何一次編輯嘗試，最後改成功的機率是 90.5%。失敗過一次之後，降到 57.2%。失敗的編輯累積越多，恢復的機會越低。</li>
+    <li><b>成功得快，失敗得慢</b>：解掉的題目，花費的中位數是 12 步、1.21 美元。沒解掉的題目，平均是 21 步、2.52 美元。</li>
+    <li><b>失敗的原因</b>：SWE-bench Lite 沒解掉的題目裡，52.0% 是實作不正確或只針對特例，23.4% 是接連的編輯失敗。這些分類是 GPT-4o 做的，在人工標記的驗證資料上，它和作者的判斷有 87% 一致。</li>
+    </ul>
+    <p class="formula">代理人成功得快、失敗得慢：前面沒走對，後面多給步數和預算也很難救回來</p>
+</section>
+
+<section>
+    <p class="era">程式決定步驟</p>
+    <h3 class="head">Agentless：三個固定階段，不讓模型決定下一步</h3>
+    <p>Agentless 的出發點是一個問題：解這類題目，真的需要複雜的自主代理人嗎？它用三個固定的階段解 SWE-bench：定位（找出要改哪裡）、修復（寫出修補）、驗證修補（檢查並挑一個）。每個階段的細部工作交給語言模型，但不讓模型自己決定接下來要做什麼，也不讓它操作複雜的工具。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>代理人做法的三個限制：</strong><a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>工具的設計和使用很複雜</b>：工具的輸入輸出格式要仔細設計，不然容易用錯。用錯會拉低成績，還會浪費模型呼叫的費用。</li>
+    <li><b>決策不好控制</b>：代理人解一題可能來回 30、40 輪，很難看懂它每個決定，也很難找出是哪一輪走錯。</li>
+    <li><b>反思能力有限</b>：代理人不太會過濾掉無關、錯誤或誤導的資訊，所以一步走錯很容易被放大，影響後面所有決定。</li>
+    </ul>
+    <p><strong>第一階段，定位：</strong>範圍一層一層縮小。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>先選檔案</b>：模型看專案的資料夾結構，挑出最可疑的檔案。另外用向量相似度檢索（embedding-based retrieval，把文字轉成一串數字，再找出數字最接近的內容）補上候選。實驗裡留前三個檔案。</li>
+    <li><b>再選類別和函式</b>：模型看這些檔案的「骨架」，只列出類別和函式的宣告，不含裡面的程式碼，從中挑出相關的類別和函式。</li>
+    <li><b>最後定出要改的位置</b>：模型看這些部分的完整程式碼，指出要修改的確切位置。這一步取樣 4 次，得到 4 組位置。</li>
+    </ul>
+    <p><strong>第二階段，修復：</strong>每一組位置，模型看每個位置前後各 10 行程式碼，寫出 10 份候選修補（patch），4 組共 40 份。修補用「搜尋／取代」格式，只寫出要被換掉的那段和換上去的那段，不重寫整個檔案。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>第三階段，驗證修補：</strong>用兩種測試。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>回歸測試</b>（regression test，確認原本正常的功能沒被改壞的測試）：專案裡原本就會通過的測試。先讓模型挑出哪些測試可能因為這次修正而理所當然地改變，這些不算。</li>
+    <li><b>重現測試</b>（reproduction test）：模型照問題回報的描述寫出來、用來重現問題的測試。模型寫 40 份，只留下在原本的程式碼上真的能重現問題的，再選出現次數最多的那一份。</li>
+    </ul>
+    <p>挑選照固定順序，由程式執行：<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>第一關</b>：留下回歸測試失敗數最少的修補。</li>
+    <li><b>第二關</b>：再留下通過重現測試的修補。如果沒有任何一份通過，就只用回歸測試的結果。</li>
+    <li><b>最後</b>：把剩下的修補整理成統一寫法（去掉空白、換行、註解這類表面差異），提交出現次數最多的那一份，也就是多數決。</li>
+    </ul>
+    <p><strong>成績：</strong>用 GPT-4o，Agentless 解掉 SWE-bench Lite 的 32.00%（300 題裡的 96 題），每題平均花費 0.70 美元，在當時開放原始碼的做法裡最高。OpenAI 展示 GPT-4o 和 o1 模型的 SWE-bench 成績時，用的也是 Agentless。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>幾個實驗結果：</strong><a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>怎麼選修補</b>：只用多數決解掉 77 題，加上回歸測試變 81 題，再加上重現測試變 96 題。進步最多的一步是用重現測試過濾。</li>
+    <li><b>候選裡其實有正解的題數</b>：40 份候選只要有一份對就算的話，可以解掉 126 題（42.0%）。也就是說有 30 題是寫得出正解、卻沒選到，之後可以改進的是修補的排序和挑選。</li>
+    <li><b>候選數量</b>：候選修補到 40 份左右，成績就不再進步。因為最後是多數決，後面才產生的候選很難改變結果。</li>
+    <li><b>模型寫的測試</b>：300 題裡有 213 題寫出了能重現問題的測試。但套上開發者的正確修補之後，只有 94 份測試回報「問題已解決」。能重現問題的測試，不一定認得出正確的修正。</li>
+    <li><b>骨架對整個檔案</b>：挑類別和函式那一步，給骨架時有 58.33% 的題目保住了正確位置，給整個檔案是 53.67%。這一步的平均花費是 0.02 美元對 0.15 美元。可能的原因是模型不太會處理很長的上下文，整個檔案反而讓它混淆。</li>
+    </ul>
+    <p><strong>評測基準本身的問題：</strong>作者把 SWE-bench Lite 的題目人工分類後發現，4.3% 的題目在問題描述裡就直接附了正確修補，10.0% 缺少解題必要的資訊，5.0% 的描述裡有誤導的解法。他們去掉這些題目，做出比較嚴謹的 SWE-bench Lite-S。OpenAI 後來推出的 SWE-bench Verified 也是同一個方向。<a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>作者自己列的限制：</strong><a class="fixsrc" href="https://arxiv.org/abs/2407.01489v2" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>考題可能外流到訓練資料</b>：GPT-4o 的訓練資料裡，可能本來就有 SWE-bench 的正確修補。</li>
+    <li><b>只量了一份考題</b>：成績主要在 SWE-bench Lite 上量，換到別的資料集不一定一樣。</li>
+    </ul>
+</section>
+
+<section>
+    <p class="era">程式決定步驟，而且大量取樣</p>
+    <h3 class="head">AlphaCode 2：產生一百萬份，篩到剩 10 份</h3>
+    <p>AlphaCode 2 是 Google DeepMind 在 2023 年底發表的系統，解的是競技程式設計的題目（在限定時間內寫程式解演算法題的比賽）。流程由程式固定，分五個部分：<a class="fixsrc" href="https://storage.googleapis.com/deepmind-media/AlphaCode2/AlphaCode2_Tech_Report.pdf" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>部分</th><th>做什麼</th></tr></thead>
+      <tbody>
+        <tr><th>產生程式的模型</th><td>一組從 Gemini Pro 微調（fine-tune，拿現成的模型用特定資料再訓練）出來的模型，各用不同的訓練設定。用一組而不是一個，是為了讓產生的程式更多樣。</td></tr>
+        <tr><th>取樣</th><td>每題最多產生一百萬份 C++ 程式。每一份用隨機的溫度（temperature，控制輸出隨機程度的參數），提示詞裡的難度分數和題目分類標籤也隨機換。</td></tr>
+        <tr><th>過濾</th><td>每份程式拿題目附的範例測試來跑，輸出不對的和編譯不過的都刪掉。平均刪掉約 95%。</td></tr>
+        <tr><th>分群</th><td>另一個訓練好的模型產生新的測試輸入。在這些輸入上輸出相同的程式歸成一群，只留最大的 10 群。</td></tr>
+        <tr><th>評分</th><td>第二個微調過的 Gemini Pro 替每份程式估一個 0 到 1 的正確分數。每一群交出分數最高的那一份，所以最多提交 10 份。</td></tr>
+      </tbody>
+    </table></div>
+    <p>因為每題最多只能提交 10 份，過濾和重新排序對整個系統的表現極為重要。<a class="fixsrc" href="https://storage.googleapis.com/deepmind-media/AlphaCode2/AlphaCode2_Tech_Report.pdf" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>成績：</strong><a class="fixsrc" href="https://storage.googleapis.com/deepmind-media/AlphaCode2/AlphaCode2_Tech_Report.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>解題率</b>：在 Codeforces（一個競技程式設計平台）近期 12 場比賽的 77 題上，AlphaCode 2 解掉 43%，上一代 AlphaCode 是 25%。</li>
+    <li><b>排名</b>：估計平均落在第 85 百分位，也就是贏過 85% 的參賽者。排名圖上標的位置是 87%，上一代 AlphaCode 估計是 46%。</li>
+    <li><b>取樣效率</b>：AlphaCode 2 大約 100 份樣本，就能達到 AlphaCode 用一百萬份樣本的表現。</li>
+    </ul>
+    <p><strong>限制：</strong>系統需要大量嘗試錯誤，成本太高，還沒辦法大規模運作。它也很依賴「能把明顯不好的程式過濾掉」這件事。讓人來補充過濾條件時，成績可以超過第 90 百分位。<a class="fixsrc" href="https://storage.googleapis.com/deepmind-media/AlphaCode2/AlphaCode2_Tech_Report.pdf" target="_blank" rel="noopener">出處</a></p>
+</section>
+
+<section>
+    <p class="era">放在一起看</p>
+    <h3 class="head">三個系統並排</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th></th><th>SWE-agent</th><th>Agentless</th><th>AlphaCode 2</th></tr></thead>
+      <tbody>
+        <tr><th>任務</th><td>解 GitHub 問題回報（SWE-bench）</td><td>解 GitHub 問題回報（SWE-bench）</td><td>解競技程式設計題（Codeforces）</td></tr>
+        <tr><th>誰決定步驟</th><td>語言模型，屬於代理人</td><td>程式，屬於工作流程</td><td>程式，屬於工作流程</td></tr>
+        <tr><th>模型</th><td>GPT-4 Turbo（主要成績）</td><td>GPT-4o</td><td>微調過的 Gemini Pro</td></tr>
+        <tr><th>最後的答案怎麼選</th><td>模型自己決定何時提交</td><td>先用測試過濾，再多數決</td><td>範例測試過濾、分群、評分模型，最多提交 10 份</td></tr>
+        <tr><th>主要成績</th><td>SWE-bench Lite 的 18.00%</td><td>SWE-bench Lite 的 32.00%</td><td>77 題的 43%</td></tr>
+      </tbody>
+    </table></div>
+    <p>18.00% 和 32.00% 不能直接拿來當「代理人輸給工作流程」的證據，因為兩邊的實驗條件不同：</p>
+    <ul class="plainlist">
+    <li><b>模型不同</b>：一個用 GPT-4 Turbo，一個用 GPT-4o。</li>
+    <li><b>花費的算法不同</b>：SWE-agent 的平均花費只算解掉的題目。<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></li>
+    <li><b>立場不同</b>：Agentless 是作者為了對照代理人做法而提出的替代方案。</li>
+    </ul>
+    <p>三個系統各有一項模型以外的設計明顯影響成績：</p>
+    <ul class="plainlist">
+    <li><b>SWE-agent 的介面</b>：同一個模型，只給終端機是 11.00%，換上專用介面是 18.00%。</li>
+    <li><b>Agentless 的修補挑選</b>：加上回歸測試與重現測試來挑，解掉的題數從 77 題到 96 題。</li>
+    <li><b>AlphaCode 2 的過濾與重新排序</b>：先用範例測試刪掉大部分候選，再分群、評分。</li>
+    </ul>
+    <p class="muted">本課改寫自 <a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/lectures/01c-workflow-and-agent-examples.md" target="_blank" rel="noopener">bohr109/cs329z-learning-notes 的 Workflow and agent examples</a>（英文，CC BY 4.0），內容經改寫並對照原始出處查核。</p>
+</section>
+
+<div class="keys"><p class="lbl">重點整理</p><ul><li>工作流程和代理人都是複合式 AI 系統，差在步驟由程式寫死，還是由語言模型決定。</li><li>SWE-agent 是代理人：模型固定，改的是代理人與電腦之間的介面（ACI）。專用的搜尋、一次 100 行的看檔案、會檢查語法的 <code>edit</code>、收合舊紀錄，讓 SWE-bench Lite 從只給終端機的 11.00% 升到 18.00%。</li><li>介面不是功能越多越好：搜尋結果一次只給一筆（12.0%）比沒有搜尋指令（15.7%）還差。</li><li>代理人成功得快、失敗得慢。編輯失敗過一次之後，最後改成功的機率從 90.5% 降到 57.2%。</li><li>Agentless 是工作流程：定位、修復、驗證修補三個固定階段，產生 40 份候選修補，用回歸測試、重現測試過濾後多數決，解掉 SWE-bench Lite 的 32.00%。</li><li>Agentless 的候選裡有正解的是 126 題，實際選對 96 題，差距在挑選這一步。模型寫的重現測試也不一定認得出正確的修正（213 份裡只有 94 份）。</li><li>AlphaCode 2 每題最多產生一百萬份程式，經過濾、分群、評分後最多提交 10 份，在 77 題上解掉 43%。</li></ul></div>

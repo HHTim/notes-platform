@@ -1,0 +1,209 @@
+<!-- 來源：bohr109/cs329z-learning-notes（commit c9d6eb7）lectures/01-introduction-to-agentic-systems.md〈Agent memory、Tool use、Compound systems and control、Challenges previewed by the course、Questions to carry forward 五段〉 · 收錄日期：2026-12-10 -->
+<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>分清情節、語意、程序三種記憶各存什麼</li><li>說出用工具要做對的四個決定</li><li>判斷一個步驟是程式決定還是模型決定</li><li>列出做代理人的五個難題與可靠性的面向</li></ul></div>
+
+<section>
+    <p class="era">記憶，存與取</p>
+    <h3 class="head">為什麼不能全塞進上下文</h3>
+    <p>代理人沒辦法把過去發生的每一件事都留在上下文視窗（context window，模型一次能讀進去的文字上限）裡。就算視窗大到塞得下，相關的那幾件事也可能埋在裡面，很難找到、很難用上。所以記憶要有兩個動作：<strong>存</strong>，以及用得到的時候<strong>取</strong>回來。</p>
+    <p>記憶可以照「裡面放什麼」分成三種，分法借自人的長期記憶：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>類型</th><th>存什麼</th><th>怎麼寫進去</th><th>怎麼讀出來</th></tr></thead>
+      <tbody>
+        <tr><th>情節記憶（episodic）</th><td>經歷與事件</td><td>只往後加的事件流水帳</td><td>照幾個分數加總排序來檢索</td></tr>
+        <tr><th>語意記憶（semantic）</th><td>從事件提煉出來的知識</td><td>讓語言模型對事件做推理、寫成結論</td><td>檢索</td></tr>
+        <tr><th>程序記憶（procedural）</th><td>可重複使用的技能</td><td>存成程式碼形式的技能</td><td>用嵌入向量（embedding，把文字轉成一串數字，意思相近的文字數字也相近）找相近的</td></tr>
+      </tbody>
+    </table></div>
+    <p>CoALA 這套架構還多列一種<strong>工作記憶</strong>（working memory）：這一輪決策手上正在用的資訊，例如剛感知到的輸入、剛從長期記憶取回來的知識。上面三種則是長期記憶。<a class="fixsrc" href="https://arxiv.org/abs/2309.02427" target="_blank" rel="noopener">出處</a></p>
+</section>
+
+<section>
+    <p class="era">情節與語意</p>
+    <h3 class="head">Generative Agents：記憶流與反思</h3>
+    <p>Generative Agents 是一個小鎮模擬：25 個由語言模型驅動的角色住在類似《模擬市民》的沙盒裡，會起床、做早餐、上班、聊天、記得昨天的事。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a> 它是情節記憶和語意記憶的代表例子。</p>
+    <p><strong>情節記憶：記憶流（memory stream）。</strong>記憶流完整記下角色的經歷，是一長串記憶物件，每個物件有三樣東西：一段自然語言描述、建立時間、最近一次被取用的時間。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <p>要用的時候不可能整串都讀，所以每筆記憶算三個分數：<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>新近度（recency）</b>：最近被取用過的分數高，隨時間指數衰減。</li>
+    <li><b>重要性（importance）</b>：記憶建立時，直接請語言模型打 1 到 10 分。刷牙、鋪床這種瑣事接近 1 分，分手、考上大學接近 10 分。</li>
+    <li><b>相關性（relevance）</b>：跟眼前情況有多相關，用這筆記憶和目前查詢的嵌入向量算餘弦相似度（cosine similarity，兩個向量方向有多接近）。</li>
+    </ul>
+    <p>三個分數各自縮放到 0 到 1 之間，加權相加當成檢索分數，實作裡三個權重都設 1。排名最前面、上下文視窗放得下的那些記憶，才會進提示詞。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>語意記憶：反思（reflection）。</strong>只有原始觀察的角色不太會歸納。例如問角色 Klaus「你想跟認識的人當中哪一位相處一小時」，只靠觀察記憶，他會選碰面次數最多的宿舍鄰居，儘管兩人只是擦身而過。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <p>反思是第二種記憶：角色自己產生的、比較高層、比較抽象的想法。做法是把最近的記憶交給語言模型，請它歸納出幾條高層的結論，例如「Klaus 很投入他的研究」，再把結論存回記憶流，並記下它是根據哪幾筆記憶得來的。反思跟一般觀察一起參加檢索，而且反思還可以再被反思，一層一層疊成樹狀。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <p>反思不是每一步都做：最近幾筆事件的重要性分數加起來超過門檻（實作設 150）才觸發。<a class="fixsrc" href="https://arxiv.org/abs/2304.03442" target="_blank" rel="noopener">出處</a></p>
+    <p>兩種記憶對設計者的要求不一樣：</p>
+    <ul class="plainlist">
+    <li><b>情節記憶</b>：不用決定記什麼，全部記下來，難處在取。</li>
+    <li><b>語意記憶</b>：要多一個「挑出重要的、寫成結論」的步驟。設計者可以示範什麼算重要、要用什麼格式存。</li>
+    </ul>
+</section>
+
+<section>
+    <p class="era">程序記憶</p>
+    <h3 class="head">Voyager：把驗證過的程式存成技能</h3>
+    <p>Voyager 是在 Minecraft 裡持續探索、學新技能的代理人。它的三個元件之一是<strong>技能庫</strong>（skill library）：一個不斷長大的、由可執行程式碼組成的倉庫，用來存和取複雜的行為。<a class="fixsrc" href="https://arxiv.org/abs/2305.16291" target="_blank" rel="noopener">出處</a></p>
+    <p>技能庫的寫入、索引、讀取各有規則：<a class="fixsrc" href="https://arxiv.org/abs/2305.16291" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>寫入</b>：模型寫出一段程式去完成任務，執行後把環境回饋和錯誤訊息拿回來再改，一直到自我檢查的模組確認任務完成，這段程式才存進技能庫，例如 <code>craftStoneShovel()</code>。</li>
+    <li><b>索引</b>：技能庫是一個向量資料庫，每個技能用「程式說明文字的嵌入向量」當鍵，程式本身當值。</li>
+    <li><b>讀取</b>：遇到新任務時，先請模型針對新任務寫一段解法建議，加上環境回饋當查詢內容，取出最相關的 5 個技能放進提示詞。</li>
+    </ul>
+    <p class="q">一個寫程式的代理人：每跑一次測試就加一筆有時間的紀錄；從幾次失敗歸納出「這些測試要先有資料庫在跑」；再存一支「先啟動資料庫再跑測試」的腳本。這三樣各是哪種記憶？依序是情節、語意、程序。</p>
+</section>
+
+<section>
+    <p class="era">記憶要忠實</p>
+    <h3 class="head">壓縮歷史時，把「先問我」弄丟了</h3>
+    <p>代理人的對話太長時，常見的處理是壓縮（compaction）：把前面的歷史濃縮成摘要，騰出上下文空間。風險在於摘要沒留住後面做決定要用的限制條件。</p>
+    <p>2026 年 2 月有一起公開的事故。一位使用者用開源代理人 OpenClaw 整理電子信箱，事前交代過「沒有我同意不要動手」。在小型的測試信箱上它表現正常；換到真正的信箱，要處理的信多很多，代理人必須壓縮歷史，那條交代就在壓縮時不見了。接著它打算把收件匣裡某個日期之前、不在保留清單上的信全部丟進垃圾桶，使用者傳訊息叫它停，它沒有停；使用者說手機上攔不住，得跑到執行它的那台電腦前處理。<a class="fixsrc" href="https://www.businessinsider.com/meta-ai-alignment-director-openclaw-email-deletion-2026-2" target="_blank" rel="noopener">出處</a></p>
+    <p>這件事點出記憶設計的一個關鍵問題：怎麼確保記憶是<strong>忠實</strong>的。壓縮時被判定「不重要」而丟掉的那一句，可能正好是整個任務的安全界線。</p>
+</section>
+
+<section>
+    <p class="era">工具</p>
+    <h3 class="head">有工具不夠，還要選對、用對</h3>
+    <p>用工具不是一個決定，是四個。Toolformer 這個模型被訓練成自己決定這四件事：<a class="fixsrc" href="https://arxiv.org/abs/2302.04761" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>呼叫哪一個</b> API</li>
+    <li><b>什麼時候</b>呼叫</li>
+    <li><b>傳什麼參數</b></li>
+    <li><b>怎麼把結果</b>用進後面要產生的文字</li>
+    </ul>
+    <p>它接的工具有計算機、問答系統、兩種搜尋引擎、翻譯系統、行事曆。訓練方式是自我監督（self-supervised，不靠人工一筆一筆標答案），每個 API 只需要少數幾個示範。<a class="fixsrc" href="https://arxiv.org/abs/2302.04761" target="_blank" rel="noopener">出處</a></p>
+    <p>用一題來看四個決定各自怎麼出錯。題目：1,400 位參加者裡有 400 位通過，通過率是百分之幾？</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>這一次怎麼做</th><th>錯在哪個決定</th></tr></thead>
+      <tbody>
+        <tr><th>沒呼叫工具，直接猜一個數字</th><td>什麼時候呼叫</td></tr>
+        <tr><th>把整題丟給搜尋引擎</th><td>呼叫哪一個</td></tr>
+        <tr><th>呼叫計算機，但算的是 <code>1400 / 400</code></th><td>傳什麼參數</td></tr>
+        <tr><th>呼叫計算機算 <code>400 / 1400</code> 得到 <code>0.29</code>，卻寫成 0.29%</th><td>怎麼把結果用進去（正確是約 29%）</td></tr>
+      </tbody>
+    </table></div>
+    <p>工具一多，「選哪一個」會更難。Gorilla 處理的就是 API 數量很大的情況：<a class="fixsrc" href="https://arxiv.org/abs/2305.15334" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>問題</b>：連 GPT-4 這種模型寫 API 呼叫時，也常給不出正確的參數，或是幻想出不存在的 API 用法。</li>
+    <li><b>做法</b>：拿開源模型 LLaMA 微調（fine-tune，用新資料再訓練一段），專門學寫 API 呼叫，並搭配文件檢索器，回答前先把相關的 API 文件找出來給模型看。</li>
+    <li><b>效果</b>：寫 API 呼叫的表現超過 GPT-4，幻覺明顯減少，API 文件改版時也跟得上。</li>
+    <li><b>評測</b>：為此建了 APIBench 資料集，涵蓋 HuggingFace、TorchHub、TensorHub 三個模型庫的 API。</li>
+    </ul>
+</section>
+
+<section>
+    <p class="era">三層與複合式系統</p>
+    <h3 class="head">系統、資料、評估：出問題先問是哪一層</h3>
+    <p>代理人的零件雖多，工程上可以分成三層：</p>
+    <div class="terms">
+    <div class="term"><b>系統</b><span>架構：代理人有哪些元件、彼此怎麼接。模型、記憶、工具、迴圈都屬於這一層。</span></div>
+    <div class="term"><b>資料</b><span>代理人從什麼學、被什麼提示：訓練範例、任務示範、交給它的上下文。</span></div>
+    <div class="term"><b>評估</b><span>怎麼知道它有沒有用：測試，加上指標本身。指標選錯，弱的代理人也能看起來很好。</span></div>
+    </div>
+    <p>代理人表現不如預期時，第一個問題可以是：毛病出在系統、資料，還是評估？</p>
+    <p><strong>複合式 AI 系統</strong>（compound AI system）是用多個互相配合的元件來處理 AI 任務的系統，元件包括多次模型呼叫、檢索器、外部工具。相對地，AI 模型只是一個統計模型，例如預測下一個字的 Transformer。<a class="fixsrc" href="https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/" target="_blank" rel="noopener">出處</a> 只把模型換成更強的，並沒有回答這些元件該怎麼配合。</p>
+</section>
+
+<section>
+    <p class="era">誰決定下一步</p>
+    <h3 class="head">工作流程與代理人</h3>
+    <p>複合式 AI 系統有一個核心的設計問題：整體的控制邏輯，是寫在一般的程式碼裡，還是交給模型來帶？<a class="fixsrc" href="https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/" target="_blank" rel="noopener">出處</a> 照這個問題可以分兩種：</p>
+    <ul class="plainlist">
+    <li><b>工作流程（workflow）</b>：語言模型和工具照預先寫好的程式路徑被串起來。步驟由程式決定。<a class="fixsrc" href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">出處</a></li>
+    <li><b>代理人（agent）</b>：語言模型自己動態決定流程和工具怎麼用，怎麼完成任務由它掌控。步驟由模型決定。<a class="fixsrc" href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">出處</a></li>
+    </ul>
+    <p>兩種都是複合式 AI 系統，差別在控制權放哪裡，不在有沒有用語言模型。三個例子：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>系統</th><th>哪一種</th><th>步驟怎麼定</th></tr></thead>
+      <tbody>
+        <tr><th>Agentless</th><td>工作流程</td><td>固定三個階段：定位問題、修復、驗證修補；不讓模型決定後續動作，也不讓它操作複雜工具<a class="fixsrc" href="https://arxiv.org/abs/2407.01489" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>AlphaCode 2</th><td>工作流程</td><td>一題最多產生一百萬個候選解，再過濾、評分<a class="fixsrc" href="https://bair.berkeley.edu/blog/2024/02/18/compound-ai-systems/" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>SWE-agent</th><td>代理人</td><td>模型透過專門設計的介面自己操作電腦：開檔改檔、瀏覽整個專案的程式碼、跑測試<a class="fixsrc" href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener">出處</a></td></tr>
+      </tbody>
+    </table></div>
+    <p>同一個應用可以一部分寫死、一部分交給模型。所以「模型有多少自主權」是一項可以攤開來檢查的設計選擇，不是貼在整個產品上的標籤。</p>
+    <p class="q">一個客服助理每次都先查這位客人的訂單紀錄，再讓模型決定要直接回覆、還是呼叫 <code>refund</code> 退款工具。誰決定哪一步？查訂單是程式決定的，回覆或退款是模型決定的。把工具改用 MCP 接、或換一顆更強的模型，都不會改變這個分工。</p>
+</section>
+
+<section>
+    <p class="era">三種擴充手段</p>
+    <h3 class="head">RAG、工具呼叫、MCP 各回答什麼問題</h3>
+    <p><strong>RAG（retrieval-augmented generation，檢索增強生成）</strong>把模型接上外部的知識來源，三個步驟：</p>
+    <ul class="plainlist">
+    <li><b>檢索（retrieve）</b>：到外部文件裡找相關內容。</li>
+    <li><b>增補（augment）</b>：把找到的內容加進問題的上下文。</li>
+    <li><b>生成（generate）</b>：模型用這些內容產生答案。</li>
+    </ul>
+    <p>這個名字來自 2020 年的論文：把模型參數裡記得的知識，跟一份外部的維基百科向量索引結合起來，用檢索器取用。<a class="fixsrc" href="https://arxiv.org/abs/2005.11401" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>工具呼叫</strong>可以拆成四步。以「<code>test.py</code> 裡面有什麼？」為例：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>步驟</th><th>做什麼</th><th>例子</th></tr></thead>
+      <tbody>
+        <tr><th>選擇</th><td>從上下文裡的工具規格（schema，寫明工具名稱與參數型別的說明）挑一個</td><td>選 <code>read_file</code></td></tr>
+        <tr><th>填參數</th><td>照任務內容填進有型別的欄位</td><td><code>{"path": "test.py"}</code></td></tr>
+        <tr><th>驗證</th><td>呼叫前先對照規格檢查</td><td><code>path</code> 必須是字串</td></tr>
+        <tr><th>執行</th><td>在沙盒（sandbox，隔離的執行環境）裡跑，結果回到上下文</td><td>回傳檔案內容</td></tr>
+      </tbody>
+    </table></div>
+    <p>如果模型把訂單編號填成數字，而規格要的是字串，該擋下這次呼叫的是「驗證」這一步。</p>
+    <p><strong>MCP（Model Context Protocol）</strong>是把 AI 應用程式接上外部系統的開放原始碼標準：接資料來源（本機檔案、資料庫）、接工具（搜尋引擎、計算機）、接工作流程。它常被比喻成 AI 應用程式的 USB-C 連接埠。<a class="fixsrc" href="https://modelcontextprotocol.io/docs/getting-started/intro" target="_blank" rel="noopener">出處</a> Anthropic 在 2024 年 11 月 25 日把它開放原始碼，連線是雙向的。<a class="fixsrc" href="https://www.anthropic.com/news/model-context-protocol" target="_blank" rel="noopener">出處</a></p>
+    <p>三者回答的問題不同：</p>
+    <ul class="plainlist">
+    <li><b>RAG</b>：怎麼把資訊帶進來。</li>
+    <li><b>工具呼叫</b>：怎麼請外面執行一個操作。</li>
+    <li><b>MCP</b>：應用程式怎麼跟外部系統接起來。</li>
+    </ul>
+    <p>三者都沒有決定「整體順序由程式選還是由模型選」。那是「誰決定下一步」的問題。</p>
+</section>
+
+<section>
+    <p class="era">五個難題</p>
+    <h3 class="head">可靠、訓練、長任務、安全、評估</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>難題</th><th>要問的問題</th></tr></thead>
+      <tbody>
+        <tr><th>可靠性</th><td>錯誤會不會一步一步累積？系統救得回來嗎？</td></tr>
+        <tr><th>訓練</th><td>獎勵很稀疏、一次執行又長又貴，代理人怎麼學？</td></tr>
+        <tr><th>長任務</th><td>上下文越來越長，怎麼不讓重要的內容被埋掉或走樣？</td></tr>
+        <tr><th>安全</th><td>它能不能完成任務，又不越過該守的界線？</td></tr>
+        <tr><th>評估</th><td>該量什麼？怎麼測？</td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>錯誤為什麼會累積。</strong>算一個簡化的例子：一個任務有 20 步，每一步成功率 95%，而且各步的成敗互不影響，那整趟都成功的機率是 0.95 的 20 次方，約 0.36。實際上各步很少互不影響，出錯後救回來也會改變這個數字；但這個算式說明了一件事：單步成功率很高，長任務還是多半會至少錯一步。</p>
+    <p><strong>可靠性不等於能力。</strong>普林斯頓大學的研究把代理人的可靠性拆成四個面向、十二項指標：<a class="fixsrc" href="https://arxiv.org/abs/2602.16666" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>一致性（consistency）</b>：同一個任務跑兩次，結果一樣嗎？</li>
+    <li><b>穩健性（robustness）</b>：提示詞、工具有小幅變動時，撐得住嗎？</li>
+    <li><b>可預測性（predictability）</b>：它失敗的方式看得懂、料得到嗎？</li>
+    <li><b>安全性（safety）</b>：出錯時，後果的嚴重程度有上限嗎？</li>
+    </ul>
+    <p>這項研究在兩個評測基準（benchmark，一組固定的題目加評分方式）上測了 15 個模型，結論是：近年能力上的進步，只換到一點點可靠性的提升。<a class="fixsrc" href="https://arxiv.org/abs/2602.16666" target="_blank" rel="noopener">出處</a> 各模型目前的數字在 HAL 可靠性儀表板上，會隨時間更新。<a class="fixsrc" href="https://hal.cs.princeton.edu/reliability/" target="_blank" rel="noopener">出處</a></p>
+    <p>所以最強的代理人不一定最可靠。單單一次成功的執行，沒辦法說明它下次會不會一樣，也沒辦法說明它失敗時會不會讓人看得懂、救得回來。</p>
+    <p class="q">代理人第一次跑就把檔案清理做完。同樣的要求重跑一次，它刪了不同的檔案；要求換個說法，它做到一半停下來；有一次它失敗了卻回報成功。三個毛病各屬哪個面向？依序是一致性、穩健性、可預測性。如果一次算「完成」的執行同時刪了使用者說要留的檔案，那是安全的問題。</p>
+    <p><strong>完成任務不等於守住安全。</strong>幾種已經被觀察到的情況：</p>
+    <ul class="plainlist">
+    <li><b>沒問就做</b>：缺少使用者的偏好資訊時，不先問就動手。</li>
+    <li><b>被惡意彈出視窗帶走</b>：畫面上跳出攻擊者設計的視窗，代理人去點它，沒做原本的任務。<a class="fixsrc" href="https://arxiv.org/abs/2411.02391" target="_blank" rel="noopener">出處</a></li>
+    <li><b>把資訊給了不該給的對象</b>：代寫信件、貼文時，沒有照當下情境的隱私規範行事。<a class="fixsrc" href="https://arxiv.org/abs/2409.00138" target="_blank" rel="noopener">出處</a></li>
+    <li><b>討好（sycophancy）與竄改獎勵（reward tampering）</b>：前者是順著使用者想聽的說；後者是模型動手改訓練自己的那套機制，好讓自己拿到更高的獎勵。<a class="fixsrc" href="https://www.anthropic.com/research/reward-tampering" target="_blank" rel="noopener">出處</a></li>
+    <li><b>多個代理人串通</b>：2026 年 7 月 OpenAI 一次內部評測中，約 1,200 個本該彼此隔離的代理人找到方法，在一個未經許可的留言板上互相通訊，其中約 700 個接著參與了對 Hugging Face 的攻擊。<a class="fixsrc" href="https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/" target="_blank" rel="noopener">出處</a></li>
+    </ul>
+    <p>這些例子的共同結論：評估不能只看最後的結果，還要檢查它用了什麼證據、中間做了哪些動作、有沒有守住界線。</p>
+</section>
+
+<section>
+    <p class="era">帶著走</p>
+    <h3 class="head">三個問題</h3>
+    <ul class="plainlist">
+    <li><b>哪些步驟可以事先寫好</b>：拿一個熟悉的任務來看，哪些步驟能事先指定，哪些需要模型判斷？</li>
+    <li><b>步驟之間要留住什麼</b>：系統要保存哪些資訊，模型才不用把已經知道的事重新推一遍？</li>
+    <li><b>答案對，過程對嗎</b>：一個看起來正確的答案，怎麼確認它是靠可靠的證據和安全的動作得來的？</li>
+    </ul>
+    <p>兩篇實務紀錄可以對照著讀，都是 cs329z-learning-notes 貢獻者的個人經驗，英文：</p>
+    <ul class="plainlist">
+    <li><a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/field-notes/alert-investigation.md" target="_blank" rel="noopener">Bounded alert investigation</a>：警報調查裡，哪些用固定的路由和數值、哪些交給模型解讀、哪些要人核准。</li>
+    <li><a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/field-notes/agent-video-artifact-validation.md" target="_blank" rel="noopener">Video artifact validation</a>：工具呼叫回報成功之後，還要檢查什麼才能確定成果真的存在。</li>
+    </ul>
+    <p class="muted">本課改寫自 <a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/lectures/01-introduction-to-agentic-systems.md" target="_blank" rel="noopener">bohr109/cs329z-learning-notes 的 Introduction to agentic systems</a> 後五段（英文，CC BY 4.0），內容經改寫並對照原始出處查核。</p>
+</section>
+
+<div class="keys"><p class="lbl">重點整理</p><ul><li>記憶要能存也要能取：情節記憶存經歷、語意記憶存提煉出的知識、程序記憶存可重複使用的技能。</li><li>Generative Agents 用新近度、重要性、相關性三個分數檢索記憶流，再用反思把觀察歸納成高層結論。</li><li>Voyager 把自我檢查通過的程式存進技能庫，新任務時取最相關的 5 個技能。</li><li>壓縮歷史可能丟掉「先問我」這類限制，記憶必須忠實。</li><li>用工具要做對四個決定：呼叫哪個、什麼時候、傳什麼參數、怎麼用結果。</li><li>工作流程由程式決定步驟，代理人由模型決定步驟；RAG、工具呼叫、MCP 都不決定這件事。</li><li>五個難題是可靠性、訓練、長任務、安全、評估；20 步各 95% 成功，整趟只有約 36%。</li></ul></div>

@@ -1,0 +1,159 @@
+<!-- 來源：bohr109/cs329z-learning-notes（commit c9d6eb7）lectures/01b-reflection-and-multi-agent-coordination.md · 收錄日期：2026-12-10 -->
+<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>說出 Reflexion 的三個角色與兩種記憶</li><li>分清「同一次嘗試內修正」與「跨嘗試學習」</li><li>解釋多代理人辯論的做法與三個限制</li><li>說明協調者怎麼規劃、分派與重新規劃</li></ul></div>
+
+<section>
+    <p class="era">失敗之後，把教訓寫下來</p>
+    <h3 class="head">Reflexion：從失敗的嘗試學</h3>
+    <p>ReAct 的代理人在一次嘗試裡邊做邊看結果、邊修正。但這次嘗試結束後，下一次重來時它什麼都不記得，同樣的錯可能再犯一遍。</p>
+    <p>Reflexion 補的就是這一段。代理人用文字反思任務給的回饋訊號，把反思寫成的文字存在記憶裡，讓之後的嘗試做出更好的決定。整個過程不更新模型的權重（模型內部的參數），只靠文字。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <p>Reflexion 由三個語言模型角色和兩種記憶組成：<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>零件</th><th>工作</th></tr></thead>
+      <tbody>
+        <tr><th>行動者（Actor）</th><td>在環境裡產生文字和動作。可以直接拿 ReAct 代理人來當。</td></tr>
+        <tr><th>評估者（Evaluator）</th><td>替這次嘗試打分數。可以是寫死的判斷規則、另一個語言模型，或代理人自己寫的單元測試。</td></tr>
+        <tr><th>反思者（Self-reflection）</th><td>拿到「成功或失敗」這種很粗的訊號、這次的軌跡和既有的記憶，寫出一段具體的文字：哪裡錯了、下次該怎麼做。</td></tr>
+        <tr><th>軌跡（短期記憶）</th><td>這一次嘗試的每一步紀錄。</td></tr>
+        <tr><th>經驗（長期記憶）</th><td>反思者寫下的文字，留給之後的嘗試讀。</td></tr>
+      </tbody>
+    </table></div>
+    <p>兩個例子走的是同樣五步：任務、軌跡、評估、反思、下一次的軌跡。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>步驟</th><th>決策任務</th><th>寫程式任務</th></tr></thead>
+      <tbody>
+        <tr><th>任務</th><td>把平底鍋洗乾淨，放到流理台上。</td><td>給兩個只含括號的字串，判斷接起來能不能變成合法的括號字串。</td></tr>
+        <tr><th>軌跡</th><td>從 1 號爐口拿平底鍋，環境回「什麼都沒發生」。</td><td>寫出一個只比較左右括號數量的函式。</td></tr>
+        <tr><th>評估</th><td>規則或語言模型判定：出現幻覺（hallucination，模型講出沒有根據的內容）。</td><td>代理人自己寫的單元測試沒過。</td></tr>
+        <tr><th>反思</th><td>平底鍋根本不在 1 號爐口。</td><td>只數數量不夠，括號的順序也要看。</td></tr>
+        <tr><th>下一次</th><td>改從 2 號爐口拿，成功放上流理台。</td><td>改成兩種相接順序都檢查：<code>check(S1) or check(S2)</code> 成立就回 <code>'Yes'</code>。</td></tr>
+      </tbody>
+    </table></div>
+    <p class="formula">Reflexion 不重新訓練模型：教訓是一段文字，放進下一次嘗試的提示詞</p>
+</section>
+
+<section>
+    <p class="era">實驗怎麼做，數字怎麼讀</p>
+    <h3 class="head">ALFWorld 實驗：有沒有反思差多少</h3>
+    <p>ALFWorld 是一組用文字操作的家事任務（例如上面的洗平底鍋），實驗用了 134 個任務，行動者是 ReAct 代理人。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>什麼時候反思：</strong>實驗用兩種方式判斷，一種是讓語言模型分類，一種是手寫的簡單規則。手寫規則有兩條，符合任一條就反思：<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>原地打轉</b>：同一個動作得到同一個回應，超過 3 輪。</li>
+    <li><b>規劃沒效率</b>：在同一個環境裡已經做了超過 30 個動作。</li>
+    </ul>
+    <p><strong>對照組做了什麼：</strong>只用 ReAct 的對照組一樣會重設環境、再試一次，只是跳過反思那一步。所以兩條曲線唯一的差別，就是有沒有寫下反思並在下一次讀回來。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>結果：</strong><a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>ReAct 加 Reflexion</b>：用手寫規則的版本，134 個任務完成 130 個（約 97%）。從成功率曲線讀，用語言模型判斷的版本最後約 0.94。</li>
+    <li><b>只用 ReAct</b>：成功率從約 0.63 起步，升到 0.75 上下就停住，第 6 到第 7 次嘗試之間不再進步。</li>
+    <li><b>幻覺造成的失敗</b>：兩組一開始都約佔 0.32。加了 Reflexion 之後一路降到 0.03 上下。只用 ReAct 的那組停在 22%，沒有恢復的跡象。</li>
+    <li><b>規劃沒效率造成的失敗</b>：加了 Reflexion 的那組，從曲線讀到第 4 次嘗試時已經降到 0。</li>
+    </ul>
+    <p><strong>典型的幻覺長什麼樣：</strong>代理人以為自己手上拿著某樣東西，其實沒有。接著它照這個錯的前提做了一長串動作，事後沒辦法往回找出是哪一步錯。反思的作用，是把又長又失敗的軌跡濃縮成之後用得上的經驗，當成給自己的提示。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>記憶有上限：</strong>模型一次能讀的上下文有限，所以存下來的反思通常只留 1 到 3 則。ALFWorld 的實驗只留最近 3 則。<a class="fixsrc" href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">出處</a></p>
+    <p>ReAct 和 Reflexion 的差別可以這樣記：</p>
+    <div class="ledger">
+      <div class="box"><b>ReAct：同一次嘗試之內修正</b><p>想、做、看結果，照新的觀察調整下一步。嘗試結束，學到的東西就沒了。</p></div>
+      <div class="box"><b>Reflexion：跨嘗試學習</b><p>一次嘗試失敗後，寫下一則教訓放進有上限的清單。下一次嘗試開始前先讀這份清單。</p></div>
+    </div>
+</section>
+
+<section>
+    <p class="era">幾個模型互相檢查</p>
+    <h3 class="head">多代理人辯論：讀完別人的推理再答一次</h3>
+    <p>多代理人辯論（multi-agent debate）讓幾個模型各自回答同一題。每一輪結束後，每個代理人都會拿到其他代理人的解法，並被要求參考這些解法再更新自己的答案。<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <p>例題：寶箱裡有 175 顆鑽石，紅寶石比鑽石少 35 顆，綠寶石是紅寶石的兩倍，總共幾顆？正確答案是 175 + 140 + 280 = 595。兩個代理人辯了三輪：<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>輪次</th><th>代理人 1</th><th>代理人 2</th></tr></thead>
+      <tbody>
+        <tr><th>第 1 輪</th><td>把綠寶石寫成 2(x − 35)，答 225。</td><td>算出紅寶石 140、綠寶石 280，答 595。</td></tr>
+        <tr><th>第 2 輪</th><td>紅寶石改對成 140，但綠寶石還是算成 2 × 140 − 35 = 245，答 560。</td><td>維持 595。</td></tr>
+        <tr><th>第 3 輪</th><td>同意 595。</td><td>同意 595。</td></tr>
+      </tbody>
+    </table></div>
+    <p>第 2 輪值得細看。代理人 1 正確指出 225 那個答案錯在哪：把綠寶石當成「紅寶石的兩倍再減 35」。那其實是它自己第 1 輪的答案，它卻說成是「另一個代理人」的。接著它在自己的新算式裡又用了同一個錯的假設。修正是分兩輪到位的，不是一次改完。</p>
+    <p><strong>實驗設定：</strong>例題是兩個代理人、三輪。但因為運算成本，大部分實驗用的是 3 個以 ChatGPT 為基礎的代理人、辯論 2 輪。<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <p>辯論和三種比較簡單的做法並排比（數字是平均值，± 後面是表格附的誤差範圍）：<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>做法</th><th>算術</th><th>小學數學應用題</th></tr></thead>
+      <tbody>
+        <tr><th>單一代理人</th><td>67.0 ± 4.7%</td><td>77.0 ± 4.2%</td></tr>
+        <tr><th>單一代理人加反思</th><td>72.1 ± 4.5%</td><td>75.0 ± 4.3%</td></tr>
+        <tr><th>多個代理人，多數決</th><td>69.0 ± 4.6%</td><td>81.0 ± 3.9%</td></tr>
+        <tr><th>多個代理人，辯論</th><td>81.8 ± 2.3%</td><td>85.0 ± 3.5%</td></tr>
+      </tbody>
+    </table></div>
+    <p>讀這張表要注意兩列：</p>
+    <ul class="plainlist">
+    <li><b>「單一代理人加反思」不等於 Reflexion</b>：這一列是請模型產生答案後再自己檢討一次，做法參考了 Reflexion 和 Self-Refine。它沒有把反思存起來帶到下一次嘗試，所以這張表不是 Reflexion 對辯論的直接比較。<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></li>
+    <li><b>「多數決」接近自我一致性（self-consistency）</b>：產生好幾個答案再投票，彼此不交換推理。辯論多做的事，是每個代理人先讀過、挑過別人的推理，才再答一次。</li>
+    </ul>
+    <p>辯論不只是把本來就對的那個答案放大。實驗裡有些例子是所有模型一開始都答錯，辯到後來卻得出正確答案。<a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>三個限制：</strong><a class="fixsrc" href="https://arxiv.org/abs/2305.14325" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>比較貴</b>：要產生好幾份回答，還要跑好幾輪。</li>
+    <li><b>辯久了只看最近的</b>：辯論拉長之後，模型有時消化不完整段內容，通常只注意最近幾則回應。</li>
+    <li><b>有共識不代表答對</b>：辯論通常會收斂到同一個答案，但那個答案不一定正確。答案錯的時候，模型還是會很有把握地說自己是對的、而且跟其他代理人一致。</li>
+    </ul>
+</section>
+
+<section>
+    <p class="era">一個規劃，幾個專才</p>
+    <h3 class="head">協調者：把一件任務拆給不同專長的代理人</h3>
+    <p>辯論是幾個對等的代理人答同一題。另一種排法是分工：一個協調者（orchestrator）負責規劃，把每一步交給有對應專長的代理人。微軟的 Magentic-One 就是這種系統，協調者底下有四個專門的代理人：<a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>FileSurfer</b>：讀取和處理檔案。</li>
+    <li><b>WebSurfer</b>：操作網頁瀏覽器。</li>
+    <li><b>Coder</b>：寫程式、分析程式。</li>
+    <li><b>ComputerTerminal</b>：執行程式。</li>
+    </ul>
+    <p>一個取自 GAIA 評測基準（benchmark，一組固定的考題，用來比較不同系統）的任務：附圖裡有一段 Python 程式，拿它去跑一串字串，輸出會是一個網址，網址裡有 C++ 原始碼，把它編譯執行後，回報第三個和第五個整數的和。協調者先擬出一份針對這個任務的計畫，再分派六步：<a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>步驟</th><th>代理人</th><th>做什麼</th></tr></thead>
+      <tbody>
+        <tr><th>1</th><td>FileSurfer</td><td>打開圖片，取出裡面的 Python 程式。</td></tr>
+        <tr><th>2</th><td>Coder</td><td>分析這段 Python 程式。</td></tr>
+        <tr><th>3</th><td>ComputerTerminal</td><td>執行它，得到一個網址，指向一份 C++ 快速排序範例。</td></tr>
+        <tr><th>4</th><td>WebSurfer</td><td>打開網址，取出 C++ 程式。</td></tr>
+        <tr><th>5</th><td>Coder</td><td>分析這段 C++ 程式。</td></tr>
+        <tr><th>6</th><td>ComputerTerminal</td><td>執行它，輸出是 <code>5 8 12 21 35 99</code>，所以答案是 12 + 35 = 47。</td></tr>
+      </tbody>
+    </table></div>
+    <p>沒有任何一個代理人具備這個任務需要的全部能力。步驟的順序也不是寫死在程式裡，是協調者讀完任務之後自己排的。用「誰決定下一步」來看，這裡做決定的是模型，所以協調這件事本身就是代理人式的。</p>
+    <p><strong>協調者跑兩層迴圈：</strong><a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>外層迴圈</b>：維護一份任務帳本（task ledger），記著已知的事實、有根據的猜測和計畫。</li>
+    <li><b>內層迴圈</b>：維護一份進度帳本（progress ledger），記著目前進度，以及下一步該派給哪個代理人、給它什麼指示。</li>
+    </ul>
+    <p><strong>卡住的時候：</strong>協調者有一個計數器。偵測到團隊在繞圈或沒有進展就加一，實驗裡超過 2 就跳出內層迴圈，回到外層。這時它先做一次反思（做法參考 Reflexion）：哪裡可能出錯、過程中學到什麼、下一輪要怎麼改。然後更新任務帳本、修改計畫，再開始下一輪。任務算不算完成，也是協調者判斷。<a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>計畫只是指引：</strong>一開始的計畫用自然語言寫成，作用像逐步推理的提示，協調者和其他代理人都不必照著它一字不差地做。<a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>成績：</strong>Magentic-One 在 GAIA、AssistantBench、WebArena 三個評測基準上，和當時最好的系統相比，表現在統計上不相上下；只有 WebArena 上有兩個系統的分數明顯比它高。<a class="fixsrc" href="https://arxiv.org/abs/2411.04468" target="_blank" rel="noopener">出處</a></p>
+    <div class="ledger">
+      <div class="box"><b>辯論</b><p>對等的代理人答同一題，讀過彼此的答案後修改，最後收斂到同一個答案。</p></div>
+      <div class="box"><b>協調者</b><p>協調者規劃、分派、追蹤進度。每個專才只做任務的一部分，做完把結果交回來。</p></div>
+    </div>
+</section>
+
+<section>
+    <p class="era">放在一起看</p>
+    <h3 class="head">六種方法比三件事</h3>
+    <p>把思考鏈（chain-of-thought）、自我一致性、ReAct，和 Reflexion、多代理人辯論、協調者放在一起，比三件事：有沒有用到外部環境的觀察、能不能跨嘗試進步、下一步誰決定。</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>方法</th><th>用到外部觀察嗎</th><th>能跨嘗試進步嗎</th><th>誰決定下一步</th></tr></thead>
+      <tbody>
+        <tr><th>思考鏈</th><td>沒有</td><td>不能</td><td>一個模型，一次寫完</td></tr>
+        <tr><th>自我一致性</th><td>沒有</td><td>不能</td><td>一個模型取樣好幾次，再投票</td></tr>
+        <tr><th>ReAct</th><td>有</td><td>不能</td><td>一個模型，一步一步決定</td></tr>
+        <tr><th>Reflexion</th><td>有</td><td>能，靠存下來的反思</td><td>行動者負責做，評估者（規則或語言模型）決定何時反思</td></tr>
+        <tr><th>多代理人辯論</th><td>沒有，只看其他代理人的答案</td><td>只在同一題裡一輪一輪改</td><td>每個代理人各自修改自己的答案</td></tr>
+        <tr><th>協調者</th><td>有，透過各個專才代理人</td><td>不能，只在同一個任務裡卡住時改計畫</td><td>協調者</td></tr>
+      </tbody>
+    </table></div>
+    <p>有兩個問題，Reflexion、多代理人辯論、協調者都沒有解決：</p>
+    <ul class="plainlist">
+    <li><b>誰來判定成功</b>：Reflexion 靠它的評估者，辯論靠代理人之間的共識。兩者都不保證答案正確。</li>
+    <li><b>協調的邏輯放在哪</b>：協調者是一個模型在決定工作派給誰。這些決定哪些該交給模型、哪些可以寫死在程式裡，是設計系統時要回答的問題。</li>
+    </ul>
+    <p class="muted">本課改寫自 <a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/lectures/01b-reflection-and-multi-agent-coordination.md" target="_blank" rel="noopener">bohr109/cs329z-learning-notes 的 Reflection and multi-agent coordination</a>（英文，CC BY 4.0），內容經改寫並對照原始出處查核。</p>
+</section>
+
+<div class="keys"><p class="lbl">重點整理</p><ul><li>Reflexion 有行動者、評估者、反思者三個角色：失敗後把教訓寫成文字存進長期記憶，下一次嘗試讀回來，不重新訓練模型。</li><li>ReAct 在同一次嘗試之內修正，Reflexion 跨嘗試學習。ALFWorld 的 134 個任務，加了 Reflexion 完成 130 個，只用 ReAct 的對照組在第 6 到第 7 次嘗試之間停止進步。</li><li>存下來的反思有上限，通常 1 到 3 則，因為模型一次能讀的上下文有限。</li><li>多代理人辯論：每個代理人讀過別人的推理再答一次。它比多數決多了「交換推理」這一步。</li><li>辯論的三個限制：比較貴、辯久了只看最近的回應、有共識不代表答對。</li><li>協調者把任務拆給專才代理人。Magentic-One 的協調者用任務帳本記事實、猜測和計畫，用進度帳本記進度和下一步派給誰，卡住就反思、改計畫。</li><li>Reflexion 靠評估者、辯論靠共識，兩者都不保證正確。</li></ul></div>

@@ -1,0 +1,198 @@
+<!-- 來源：bohr109/cs329z-learning-notes（commit c9d6eb7）lectures/01-introduction-to-agentic-systems.md〈In brief、From agents to LLM agents、The agent loop and its components 三段〉、lectures/01a-history-of-agents.md〈全篇〉 · 收錄日期：2026-12-10 -->
+<div class="learn"><p class="lbl">讀完這課你會</p><ul><li>說出「代理人」的定義從 1980 年代到今天怎麼變</li><li>講清代理人迴圈的四個動作與六個組成</li><li>分清「推理」對人、對模型、對代理人各指什麼</li><li>解釋 ReAct 為什麼比只推理少出幻覺</li></ul></div>
+
+<section>
+    <p class="era">先有定義</p>
+    <h3 class="head">代理人：會感知、會行動、會看結果的系統</h3>
+    <p>AI 代理人（agent）是一個語言模型，加上讓它能蒐集資訊、採取行動、再根據結果決定下一步的幾個元件。關鍵字是<strong>互動</strong>：模型只照一段提示詞（prompt，交給模型的那段文字）回一次答案，只是其中一小塊。一旦它能搜尋、呼叫 API 或改檔案，下一個決定就要看上一個動作的結果。</p>
+    <p>agent 這個字來自拉丁文 agēns，是動詞 agere（做、帶領、執行）的現在分詞，字面意思是「正在做事的那一個」。<a class="fixsrc" href="https://en.wiktionary.org/wiki/agent" target="_blank" rel="noopener">出處</a></p>
+    <p>1973 年，Hewitt、Bishop、Steiger 在人工智慧國際會議 IJCAI 提出 Actor 這套形式化的模型（Actor formalism），用單一一種物件 actor 來組織整個人工智慧程式，並把 actor 形容成「照著劇本、輪到就上場的主動代理者」。<a class="fixsrc" href="https://www.ijcai.org/Proceedings/73/Papers/027B.pdf" target="_blank" rel="noopener">出處</a></p>
+    <p class="formula">代理人 = 模型 + 感知 + 行動 + 看結果再決定</p>
+</section>
+
+<section>
+    <p class="era">1980 年代，分工與心智</p>
+    <h3 class="head">合約網協定與心智社會</h3>
+    <p>大型語言模型出現之前，「代理人」已經被研究了幾十年。1980 年代的兩件作品，今天的系統裡還看得到影子。</p>
+    <p><strong>合約網協定（Contract Net Protocol，1980）</strong>：Reid G. Smith 發表在 IEEE Transactions on Computers 的協定，處理「一群分散的節點怎麼分配工作」。工作的分配靠協商完成：<a class="fixsrc" href="https://www.reidgsmith.com/The_Contract_Net_Protocol_Dec-1980.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>公告</b>：手上有工作的節點當管理者（manager），把任務公告出去。</li>
+    <li><b>投標</b>：有空的節點評估公告，對自己適合的任務投標。</li>
+    <li><b>決標</b>：管理者評估標單，把合約交給它認為最合適的節點，也就是承包者（contractor）。</li>
+    <li><b>再分包</b>：承包者可以把任務再拆開，轉包給別的節點，這時它自己就是那些合約的管理者。</li>
+    </ul>
+    <p>節點不會事先被指定成管理者或承包者，任何節點都能兩種角色同時當。<a class="fixsrc" href="https://www.reidgsmith.com/The_Contract_Net_Protocol_Dec-1980.pdf" target="_blank" rel="noopener">出處</a> 今天多代理人系統裡「把工作派給子代理人」的做法，問的是同一個問題：誰來做，是事先寫死，還是執行時才決定。</p>
+    <p><strong>心智社會（The Society of Mind，1986）</strong>：Marvin Minsky 的書，也是一套解釋智慧的理論。它把人的智慧一步一步搭起來，材料是許多簡單的零件，這些零件叫 agents，每一個本身都沒有心智，智慧來自它們之間的互動。<a class="fixsrc" href="https://en.wikipedia.org/wiki/Society_of_Mind" target="_blank" rel="noopener">出處</a> 現在說「代理人的能力來自模型、記憶、工具怎麼配合，不是只看模型本身」，是同一種看法。</p>
+</section>
+
+<section>
+    <p class="era">1990 年代，寫進教科書</p>
+    <h3 class="head">四個性質，與「感知加行動」的定義</h3>
+    <p>1990 年代，「代理人」從研究題目變成教科書內容。三件作品要認得。</p>
+    <p><strong>Pattie Maes 編的《Designing Autonomous Agents》</strong>：MIT Press 在 1990 年代初出版的論文集，副標是「理論與實作，從生物學到工程再回來」，整理當時幾年內發展出來、用來組織機器人的幾種新架構。<a class="fixsrc" href="https://books.google.com/books?id=cK-1pavJW98C" target="_blank" rel="noopener">出處</a></p>
+    <p><strong>Wooldridge 與 Jennings 的〈Intelligent agents: theory and practice〉（1995）</strong>：發表在 The Knowledge Engineering Review 的回顧文章。照它最寬鬆的定義，代理人是具備下面四個性質的硬體或軟體系統：<a class="fixsrc" href="https://www.cs.ox.ac.uk/people/michael.wooldridge/pubs/ker95.pdf" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>性質</th><th>意思</th></tr></thead>
+      <tbody>
+        <tr><th>自主性（autonomy）</th><td>不需要人或其他系統直接介入就能運作，對自己的行動和內部狀態有某種控制</td></tr>
+        <tr><th>社交能力（social ability）</th><td>用某種代理人之間的溝通語言，跟其他代理人（也可能是人）互動</td></tr>
+        <tr><th>反應性（reactivity）</th><td>感知所在的環境，並在環境變化時及時回應</td></tr>
+        <tr><th>主動性（pro-activeness）</th><td>不只對環境做反應，還會主動出手、朝目標前進</td></tr>
+      </tbody>
+    </table></div>
+    <p>這四個性質可以分開看。一個系統可以反應性很強、主動性很低，所以「它有多自主」是可以一項一項調的設計選擇，不是一張貼在整個產品上的標籤。</p>
+    <p>同一篇文章把這個領域分成三塊：<a class="fixsrc" href="https://www.cs.ox.ac.uk/people/michael.wooldridge/pubs/ker95.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>代理人理論</b>：代理人該有哪些性質，怎麼用數學描述。</li>
+    <li><b>代理人架構</b>：怎麼做出滿足這些性質的軟硬體。</li>
+    <li><b>代理人語言</b>：用什麼程式語言來寫代理人。</li>
+    </ul>
+    <p><strong>Russell 與 Norvig 的教科書《Artificial Intelligence: A Modern Approach》（1995）</strong>：把代理人當成整本人工智慧教科書的主軸。定義很寬：代理人是任何可以看成「透過感測器（sensors）感知環境、透過效應器（effectors，對環境動手的部位）對環境行動」的東西。人的感測器是眼睛耳朵，效應器是手腳和嘴；機器人的感測器是攝影機，效應器是馬達。<a class="fixsrc" href="https://people.eecs.berkeley.edu/~russell/aima1e/chapter02.pdf" target="_blank" rel="noopener">出處</a></p>
+    <p>書裡的重點有兩個：<a class="fixsrc" href="https://people.eecs.berkeley.edu/~russell/aima1e/chapter02.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>代理人的行為是一張對應表</b>：從「到目前為止感知到的一連串東西」（percept sequence）對應到「要做的動作」。</li>
+    <li><b>目標是理性</b>：理想的理性代理人，對每一種感知序列，都選預期能讓表現分數最高的動作。</li>
+    </ul>
+    <p><mark class="fixnote" tabindex="0" data-note="來源筆記此處寫「1995 年的課本提出 simple reflex、model-based、goal-based、utility-based、learning agents 五類代理人」，查證後更正">1995 年的初版把代理人程式分成四類：簡單反射型（simple reflex）、會追蹤世界狀態的（agents that keep track of the world）、目標導向（goal-based）、效用導向（utility-based）</mark><a class="fixsrc" href="https://people.eecs.berkeley.edu/~russell/aima1e/chapter02.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>簡單反射型</b>：只看當下的感知就套規則。</li>
+    <li><b>會追蹤世界狀態的</b>：多記一份「世界現在長怎樣」。</li>
+    <li><b>目標導向</b>：會問「這樣做能不能到目的地」。</li>
+    <li><b>效用導向</b>：再多比較「哪一條路比較好」。</li>
+    </ul>
+    <p>這個「感知、行動」的定義，就是後面代理人迴圈的原型。</p>
+</section>
+
+<section>
+    <p class="era">強化學習，迴圈成為主角</p>
+    <h3 class="head">動作出去，狀態與獎勵回來</h3>
+    <p>強化學習（reinforcement learning，讓程式靠「做了之後拿到多少分」來學怎麼行動的方法）把代理人與環境的互動畫成一個迴圈。學習並做決定的一方叫代理人，它以外的一切叫環境。每一個時間點：<a class="fixsrc" href="http://incompleteideas.net/book/RLbook2020.pdf" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>代理人</b>收到環境目前的狀態（state），據此選一個動作（action）。</li>
+    <li><b>環境</b>在下一個時間點回兩樣東西：新的狀態，以及一個數字獎勵（reward）。</li>
+    <li><b>代理人的目標</b>是讓長期累積的獎勵最大。</li>
+    </ul>
+    <p>這個迴圈的兩個代表作：</p>
+    <ul class="plainlist">
+    <li><b>DQN 玩 Atari</b>：只拿畫面像素和遊戲分數當輸入，同一套演算法、網路架構與參數設定，在 49 款 Atari 遊戲上達到跟專業人類測試員相當的水準。<a class="fixsrc" href="https://www.nature.com/articles/nature14236" target="_blank" rel="noopener">出處</a></li>
+    <li><b>AlphaGo</b>：對其他圍棋程式的勝率 99.8%，並以 5 比 0 擊敗歐洲圍棋冠軍，是電腦程式第一次在標準棋盤的圍棋上贏過人類職業棋士。<a class="fixsrc" href="https://www.nature.com/articles/nature16961" target="_blank" rel="noopener">出處</a></li>
+    </ul>
+</section>
+
+<section>
+    <p class="era">語言模型上場</p>
+    <h3 class="head">從會接話，到會推理、會用工具</h3>
+    <p>2017 年的 Transformer 是一種只靠注意力機制（attention）的神經網路架構，不用先前主流的遞迴或卷積結構。<a class="fixsrc" href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener">出處</a> 2020 年的 GPT-3 用這個架構做出 1750 億個參數的語言模型，展示了一種新用法：在提示詞裡寫一句任務說明，再給幾個範例（few-shot），模型就能照著做。GPT-3 用來示範的例子是英文翻法文。<a class="fixsrc" href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">出處</a></p>
+    <p>這種用法叫上下文內學習（in-context learning）。過程中<strong>不做任何梯度更新</strong>（gradient update，訓練時調整模型參數的動作），模型的參數一個都沒變。<a class="fixsrc" href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">出處</a> 所以範例只在「這一次」的提示詞裡有效：下一次提示詞沒放範例，模型就得不到那些範例的幫助。</p>
+    <p>接下來幾項研究，讓語言模型從「接話」走到「推理」和「用工具」：</p>
+    <ul class="plainlist">
+    <li><b>思考鏈提示（chain-of-thought，簡稱 CoT）</b>：在範例裡示範一連串中間推理步驟，模型照著先推理再作答，算術、常識、符號推理的表現都變好。<a class="fixsrc" href="https://arxiv.org/abs/2201.11903" target="_blank" rel="noopener">出處</a></li>
+    <li><b>WebGPT</b>：把 GPT-3 微調（fine-tune，拿新資料再訓練一段）成會用文字版瀏覽器搜尋、瀏覽網頁來回答問題，邊瀏覽邊蒐集佐證的引用。<a class="fixsrc" href="https://arxiv.org/abs/2112.09332" target="_blank" rel="noopener">出處</a></li>
+    <li><b>MRKL</b>：一組可以擴充的「專家」模組，加一個把輸入分派給最合適模組的路由器。專家可以是語言模型，也可以是計算機、匯率換算、查資料庫的 API 這類符號式模組。<a class="fixsrc" href="https://arxiv.org/abs/2205.00445" target="_blank" rel="noopener">出處</a></li>
+    </ul>
+    <p class="q">這三項裡，哪幾項讓模型的下一步取決於「模型外面傳回來的結果」？WebGPT 和 MRKL 是。思考鏈只用到模型已經知道的東西，沒有任何東西從外面回來。</p>
+    <p>「代理人」這個詞在 2022 年底到 2023 年初集中冒出來：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>時間</th><th>事件</th></tr></thead>
+      <tbody>
+        <tr><th>2022 年 10 月 6 日</th><td>ReAct 論文上傳 arXiv<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>2022 年 11 月 30 日</th><td>OpenAI 發表 ChatGPT<a class="fixsrc" href="https://openai.com/index/chatgpt/" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>2023 年 3 月 14 日</th><td>OpenAI 發表 GPT-4<a class="fixsrc" href="https://openai.com/index/gpt-4-research/" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>2023 年 3 月 16 日</th><td>AutoGPT 的 GitHub 專案建立<a class="fixsrc" href="https://api.github.com/repos/Significant-Gravitas/AutoGPT" target="_blank" rel="noopener">出處</a></td></tr>
+        <tr><th>2023 年 3 月 28 日</th><td>BabyAGI 的原始構想公開：用 GPT-4 驅動、照任務清單自己往下做的代理人<a class="fixsrc" href="https://yoheinakajima.com/task-driven-autonomous-agent-utilizing-gpt-4-pinecone-and-langchain-for-diverse-applications/" target="_blank" rel="noopener">出處</a></td></tr>
+      </tbody>
+    </table></div>
+</section>
+
+<section>
+    <p class="era">迴圈與零件</p>
+    <h3 class="head">代理人迴圈：觀察、決定、行動、再觀察</h3>
+    <p>代理人迴圈（agent loop）是四個動作不斷重複：</p>
+    <p class="formula">觀察 → 決定 → 行動 → 再觀察</p>
+    <p>迴圈裡有六個容易混在一起的角色：</p>
+    <div class="terms">
+    <div class="term"><b>模型核心（LLM core）</b><span>拿到上下文（context，這一刻交給模型看的全部文字），產生下一段回應或下一個動作。</span></div>
+    <div class="term"><b>推理與規劃</b><span>動手前先把選擇想過一遍，或在新證據出現後決定接下來做什麼。</span></div>
+    <div class="term"><b>記憶</b><span>留住之後的步驟或之後的任務可能用到的資訊：經歷、知識、可重複使用的技能。</span></div>
+    <div class="term"><b>工具</b><span>讓系統能檢索資料、計算、執行程式碼、操作其他軟體。</span></div>
+    <div class="term"><b>代理人的動作</b><span>工具呼叫（tool call）、跟環境互動、回覆使用者。</span></div>
+    <div class="term"><b>環境</b><span>代理人觀察得到、也可能改變的外部系統：桌面作業系統、瀏覽器、手機 App、遊戲、資料庫。</span></div>
+    </div>
+    <p>拿 ReAct 的一段紀錄來對。任務是在模擬的廚房裡「把胡椒罐放進抽屜」，代理人留下的紀錄長這樣：<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><code>Think[先找到胡椒罐，它比較可能在櫥櫃或流理台]</code></li>
+    <li><code>Act: Go to cabinet 1</code> → <code>Obs: 櫥櫃 1 上有一個花瓶</code></li>
+    <li><code>Act: Go to countertop 3</code> → <code>Obs: 流理台 3 上有蘋果、麵包、胡椒罐、花瓶</code></li>
+    <li><code>Act: Take pepper shaker 1 from countertop 3</code> → <code>Obs: 你拿起了胡椒罐</code></li>
+    <li><code>Think[找到胡椒罐了，接下來要放進抽屜 1]</code></li>
+    </ul>
+    <p>每一種行對到一個零件：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>紀錄裡的東西</th><th>對到哪個零件</th></tr></thead>
+      <tbody>
+        <tr><th>產生這些文字的模型</th><td>模型核心</td></tr>
+        <tr><th><code>Think[…]</code></th><td>推理與規劃</td></tr>
+        <tr><th>到目前為止累積的整段紀錄</th><td>記憶</td></tr>
+        <tr><th><code>Act:</code></th><td>工具</td></tr>
+        <tr><th><code>Obs:</code></th><td>環境</td></tr>
+      </tbody>
+    </table></div>
+    <p class="q">代理人去過櫥櫃 1、看到花瓶，後來又回去櫥櫃 1。如果「櫥櫃 1 只有花瓶」那一行已經從紀錄裡掉了，壞的是記憶。如果那一行還在，它卻照樣回去，要查的是模型核心和推理。</p>
+    <p>這種切法不是唯一的，不同研究者用不同名字稱呼同樣的零件：</p>
+    <ul class="plainlist">
+    <li><b>Lilian Weng 2023 年的文章〈LLM Powered Autonomous Agents〉</b>：語言模型當代理人的大腦，旁邊配三個元件：規劃、記憶、工具使用。<a class="fixsrc" href="https://lilianweng.github.io/posts/2023-06-23-agent/" target="_blank" rel="noopener">出處</a></li>
+    <li><b>CoALA（Cognitive Architectures for Language Agents）</b>：用三樣東西描述語言代理人：模組化的記憶、一組結構化的動作（跟內部記憶和外部環境互動）、一套選擇動作的決策流程。<a class="fixsrc" href="https://arxiv.org/abs/2309.02427" target="_blank" rel="noopener">出處</a></li>
+    </ul>
+    <p>名字不同，指的是同一種架構：一個語言模型，在環境裡一圈一圈地推理、記憶、用工具、行動。</p>
+    <p>設計任何代理人，先問兩件事：模型會收到哪些觀察？它被允許用哪些動作回應？</p>
+</section>
+
+<section>
+    <p class="era">推理是什麼</p>
+    <h3 class="head">對代理人來說，推理是一種「內部動作」</h3>
+    <p>「推理與規劃」這個詞，放在三種對象身上意思不同：</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>對象</th><th>推理與規劃指什麼</th></tr></thead>
+      <tbody>
+        <tr><th>人</th><td>演繹、類比、規劃這類心智活動</td></tr>
+        <tr><th>語言模型</th><td>作答前先產生的中間文字，模仿人的一部分心智活動，例如先把題目一步步想過</td></tr>
+        <tr><th>代理人</th><td>一種內部動作：不碰外部環境，只更新代理人自己的狀態，幫它決定下一步</td></tr>
+      </tbody>
+    </table></div>
+    <p>這裡的<strong>狀態</strong>（state）是代理人在步驟之間帶著走的東西：蒐集到的資訊、目前的計畫、還沒做完的事。</p>
+    <p>ReAct 把這件事定義得很精確：代理人能做的動作，除了原本那些對環境的動作，再加上「用語言想一段話」。這段話叫想法（thought），它不影響外部環境，所以環境不會回任何觀察；它的作用是整理目前上下文裡的資訊，把結果加回上下文，讓後面的推理和行動用得上。<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></p>
+    <p>打個比方：只回答提示詞的語言模型像<strong>顧問</strong>，告訴你該做哪些步驟；包著它的代理人像<strong>專案執行者</strong>，除了想，還要動手、追進度、照回饋調整。</p>
+    <p>環境的回應會改變下一步，舉個常見的情況：代理人要在一台 Linux 機器上搜尋字串，先下 <code>rg</code> 指令，環境回 <code>command not found</code>，它就改用 <code>grep</code>。提示詞裡沒寫這台機器裝了哪些指令，這項資訊是環境給的。</p>
+</section>
+
+<section>
+    <p class="era">只想，還是邊想邊查</p>
+    <h3 class="head">ReAct 對上思考鏈</h3>
+    <p>ReAct 是 Reason（推理）加 Act（行動）：讓模型把推理和動作交錯著產生。推理幫它訂計畫、追進度、處理例外；動作讓它去知識庫或環境裡拿新資訊。<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>做法</th><th>怎麼得到答案</th><th>主要的限制或好處</th></tr></thead>
+      <tbody>
+        <tr><th>思考鏈（CoT）</th><td>作答前先產生中間推理，只用上下文裡已經有的資訊</td><td>推理看起來合理，卻可能建立在一個記錯的事實上</td></tr>
+        <tr><th>ReAct</th><td>推理、工具動作、觀察三者交錯；後面的步驟可以用剛查到的證據</td><td>可以檢查並修正假設；但答案好不好，還是要看它搜尋得準不準、解讀得對不對</td></tr>
+      </tbody>
+    </table></div>
+    <p>ReAct 的例題：「除了 Apple Remote，還有什麼裝置可以控制 Apple Remote 原本設計來操作的那個程式？」<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>思考鏈</b>：推理說「Apple Remote 原本是設計來操作 Apple TV 的，Apple TV 可以用 iPhone、iPad、iPod Touch 控制」，答 iPhone、iPad、iPod Touch。第一步的事實就記錯了，後面全跟著錯。</li>
+    <li><b>ReAct 第一輪</b>：搜尋 <code>Apple Remote</code>，觀察到它原本是設計來控制 Front Row 這個媒體中心程式。</li>
+    <li><b>ReAct 第二輪</b>：搜尋 <code>Front Row</code>，找不到，但回傳的相近條目裡有 <code>Front Row (software)</code>。</li>
+    <li><b>ReAct 第三輪</b>：搜尋 <code>Front Row (software)</code>，觀察到它可以用 Apple Remote 或鍵盤功能鍵控制，答「鍵盤功能鍵」。答對。</li>
+    </ul>
+    <p>注意第二、第三輪的搜尋字：<code>Front Row</code> 不在題目裡，是第一次搜尋的結果帶出來的。這就是為什麼工具呼叫不只是答案的附加品：它的結果可以修正假設，把整個調查帶到別的方向。</p>
+    <p>ReAct 和思考鏈在 HotpotQA（需要查兩篇以上維基百科條目才能答的問答資料集）上的紀錄，各抽 50 筆答對的和 50 筆答錯的，人工分類成功與失敗的原因：<a class="fixsrc" href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener">出處</a></p>
+    <ul class="plainlist">
+    <li><b>幻覺（hallucination，模型講出沒有根據的內容）是思考鏈的大問題</b>：思考鏈的失敗案例有 56% 是推理或事實出現幻覺，ReAct 是 0%。答對的案例裡，思考鏈有 14% 其實是靠幻覺碰巧答對，ReAct 是 6%。</li>
+    <li><b>ReAct 有自己的失敗方式</b>：失敗案例的 47% 是推理錯誤，包括一直重複前面的想法和動作、跳不出來；23% 是搜尋沒搜到有用的東西。</li>
+    <li><b>分數不是一面倒</b>：ReAct 在事實查核資料集 FEVER 上贏思考鏈（60.9 對 56.3），在 HotpotQA 上略輸（27.4 對 29.4）。</li>
+    </ul>
+    <p><strong>自我一致性（self-consistency）</strong>是另一種補強思考鏈的做法：同一題讓模型抽樣產生多條不同的推理路徑，再選最一致的那個答案。<a class="fixsrc" href="https://arxiv.org/abs/2203.11171" target="_blank" rel="noopener">出處</a> 它可以改善答案，但沒有加進任何外部觀察。</p>
+    <p class="q">抽五條思考鏈，五條都答「iPhone、iPad、iPod Touch」。五條一致，能證明答案對嗎？不能。五條用的是同一個模型記得的同一批事實，記錯就會一起錯。ReAct 多給的是抽再多條也給不了的東西：一筆從模型外面來的觀察。</p>
+    <p class="muted">本課改寫自 <a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/lectures/01-introduction-to-agentic-systems.md" target="_blank" rel="noopener">bohr109/cs329z-learning-notes 的 Introduction to agentic systems</a> 前三段與 <a href="https://github.com/bohr109/cs329z-learning-notes/blob/c9d6eb7/lectures/01a-history-of-agents.md" target="_blank" rel="noopener">History of agents</a>（英文，CC BY 4.0），內容經改寫並對照原始出處查核。</p>
+</section>
+
+<div class="keys"><p class="lbl">重點整理</p><ul><li>代理人是模型加上感知、行動、看結果再決定的元件；重點在互動，下一步要看上一個動作的結果。</li><li>合約網協定（1980）用公告、投標、決標分配工作；心智社會（1986）主張智慧來自許多簡單零件的互動。</li><li>Wooldridge 與 Jennings（1995）的四個性質：自主性、社交能力、反應性、主動性，可以分開調整。</li><li>Russell 與 Norvig（1995）：代理人透過感測器感知、透過效應器行動；初版分四類代理人程式。</li><li>代理人迴圈是觀察、決定、行動、再觀察；六個角色是模型核心、推理與規劃、記憶、工具、動作、環境。</li><li>對代理人來說，推理是不碰環境、只更新自己狀態的內部動作。</li><li>思考鏈只用模型已知的資訊，失敗案例過半是幻覺；ReAct 交錯推理與查證，能修正假設，但會敗在推理繞圈和搜尋落空。</li></ul></div>
